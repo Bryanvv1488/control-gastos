@@ -421,6 +421,7 @@ dialog h2{font-size:16px;margin:0 0 4px}
         <p class="hint" style="margin:-6px 0 12px">Fijo = se paga todos los meses por un monto conocido (alquiler, recibos, cuotas). En los fijos, el presupuesto es el monto que esperas pagar en el mes; lo que falte se cuenta como pendiente en la proyección. En los variables, lo que falte para llegar al presupuesto se cuenta como pendiente estimado.</p>
         <div class="cat-head"><span>Categoría</span><span>Tipo</span><span>Presupuesto / mes</span><span></span></div>
         <div class="cat-list" id="catGasto"></div>
+        <div id="catTotales" style="margin-top:12px"></div>
         <button style="margin-top:10px" id="addCatG">+ Agregar categoría de gasto</button>
       </div>
       <div class="card">
@@ -1532,6 +1533,20 @@ function renderKpis(k){
   $("kAho").textContent = r.ahorro===null? "—" : Math.round(r.ahorro*100)+"%";
 }
 // ---------- Configuración ----------
+function renderCatTotales(){
+  const cg=state.cfg.catGasto, tot=sum(cg.map(c=>Number(c[1])||0));
+  const fij=sum(cg.filter(c=>c[2]==="Fijo").map(c=>Number(c[1])||0)), vr=tot-fij;
+  const esp=Number(state.cfg.ingresoEsperado)||0, libre=esp-tot;
+  $("catTotales").innerHTML = `<div class="proj-grid" style="grid-template-columns:repeat(${esp?4:3},minmax(0,1fr));background:var(--surface-2);border-radius:10px;padding:12px;margin:0">
+    <div><div class="label">Total presupuestado</div><div class="value">${fmt(tot)}</div></div>
+    <div><div class="label">Fijos</div><div class="value" style="font-size:16px">${fmt(fij)}</div></div>
+    <div><div class="label">Variables</div><div class="value" style="font-size:16px">${fmt(vr)}</div></div>
+    ${esp?`<div><div class="label">${libre>=0?"Sin presupuestar":"Te pasas del ingreso"}</div><div class="value ${libre<0?"amt-g":"amt-i"}" style="font-size:16px">${fmt(Math.abs(libre))}</div><div class="note">vs. ingreso esperado ${fmt(esp)}</div></div>`:""}
+  </div>`;
+}
+// Al editar un campo de ajustes se guarda sin redibujar esa pantalla, para no perder el cursor
+let _sinRedibujarAjustes=false;
+function persistAjuste(){ _sinRedibujarAjustes=true; try{ persist(); } finally{ _sinRedibujarAjustes=false; } renderCatTotales(); }
 function renderConfig(){
   $("moneda").value = state.cfg.moneda;
   $("ingresoEsp").value = state.cfg.ingresoEsperado || "";
@@ -1541,30 +1556,34 @@ function renderConfig(){
     <select data-i="${i}" data-k="tipo" class="cg"><option ${t==="Fijo"?"selected":""}>Fijo</option><option ${t==="Variable"?"selected":""}>Variable</option></select>
     <input type="number" min="0" step="0.01" value="${p||""}" placeholder="Presupuesto/mes" data-i="${i}" data-k="p" class="cg">
     <button class="small danger" onclick="removeItem('catGasto',${i})">✕</button></div>`).join("");
+  renderCatTotales();
   $("catIngreso").innerHTML = state.cfg.catIngreso.map((c,i)=>`<div class="cat-item" style="grid-template-columns:1fr auto"><input value="${esc(c)}" data-i="${i}" class="ci"><button class="small danger" onclick="removeItem('catIngreso',${i})">✕</button></div>`).join("");
   $("metodos").innerHTML = state.cfg.metodos.map((c,i)=>`<div class="cat-item" style="grid-template-columns:1fr auto"><input value="${esc(c)}" data-i="${i}" class="mt"><button class="small danger" onclick="removeItem('metodos',${i})">✕</button></div>`).join("");
+  document.querySelectorAll('.cg[data-k="p"]').forEach(inp=>inp.oninput=()=>{ state.cfg.catGasto[+inp.dataset.i][1]=Math.max(0,parseFloat(inp.value)||0); renderCatTotales(); });
+  document.querySelectorAll('.cg[data-k="tipo"]').forEach(inp=>inp.addEventListener("input",()=>{ state.cfg.catGasto[+inp.dataset.i][2]=inp.value; renderCatTotales(); }));
   document.querySelectorAll(".cg").forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i;
     if(inp.dataset.k==="name"){ const old=state.cfg.catGasto[i][0], nv=inp.value.trim(); if(!nv) return renderConfig();
       state.movs.forEach(m=>{ if(m.tipo==="Gasto"&&m.categoria===old) m.categoria=nv; }); state.cfg.catGasto[i][0]=nv; }
     else if(inp.dataset.k==="tipo") state.cfg.catGasto[i][2]=inp.value;
     else state.cfg.catGasto[i][1]=Math.max(0,parseFloat(inp.value)||0);
-    persist(); });
+    persistAjuste(); });
   document.querySelectorAll(".ci").forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i, old=state.cfg.catIngreso[i], nv=inp.value.trim(); if(!nv) return renderConfig();
-    state.movs.forEach(m=>{ if(m.tipo==="Ingreso"&&m.categoria===old) m.categoria=nv; }); state.cfg.catIngreso[i]=nv; persist(); });
+    state.movs.forEach(m=>{ if(m.tipo==="Ingreso"&&m.categoria===old) m.categoria=nv; }); state.cfg.catIngreso[i]=nv; persistAjuste(); });
   document.querySelectorAll(".mt").forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i, old=state.cfg.metodos[i], nv=inp.value.trim(); if(!nv) return renderConfig();
-    state.movs.forEach(m=>{ if(m.metodo===old) m.metodo=nv; }); state.cfg.metodos[i]=nv; persist(); });
+    state.movs.forEach(m=>{ if(m.metodo===old) m.metodo=nv; }); state.cfg.metodos[i]=nv; persistAjuste(); });
 }
 window.removeItem=(key,i)=>{
   const name = key==="catGasto"? state.cfg[key][i][0] : state.cfg[key][i];
   if(state.cfg[key].length<=1){ toast("Debe quedar al menos uno"); return; }
   if(!confirm(`¿Quitar "${name}" de la lista? Los movimientos existentes conservan su valor.`)) return;
-  state.cfg[key].splice(i,1); persist();
+  state.cfg[key].splice(i,1); persist(); renderConfig();
 };
-$("addCatG").onclick=()=>{ state.cfg.catGasto.push(["Nueva categoría",0,"Variable"]); persist(); };
+function enfocarUltimo(sel){ const l=document.querySelectorAll(sel); const x=l[l.length-1]; if(x){ x.focus(); x.select && x.select(); x.scrollIntoView({block:"center",behavior:"smooth"}); } }
+$("addCatG").onclick=()=>{ state.cfg.catGasto.push(["Nueva categoría",0,"Variable"]); persist(); renderConfig(); enfocarUltimo('#catGasto .cg[data-k="name"]'); };
 $("diaCorte").onchange=()=>{ state.cfg.diaCorte=Math.max(0,Math.min(31,parseInt($("diaCorte").value)||0)); $("fPeriodo").value=periodoDe($("fFecha").value); periodoManual=false; persist(); };
-$("ingresoEsp").onchange=()=>{ state.cfg.ingresoEsperado=Math.max(0,parseFloat($("ingresoEsp").value)||0); persist(); };
-$("addCatI").onclick=()=>{ state.cfg.catIngreso.push("Nueva categoría"); persist(); };
-$("addMet").onclick=()=>{ state.cfg.metodos.push("Nuevo método"); persist(); };
+$("ingresoEsp").onchange=()=>{ state.cfg.ingresoEsperado=Math.max(0,parseFloat($("ingresoEsp").value)||0); persistAjuste(); };
+$("addCatI").onclick=()=>{ state.cfg.catIngreso.push("Nueva categoría"); persist(); renderConfig(); enfocarUltimo('#catIngreso .ci'); };
+$("addMet").onclick=()=>{ state.cfg.metodos.push("Nuevo método"); persist(); renderConfig(); enfocarUltimo('#metodos .mt'); };
 $("moneda").onchange=()=>{ state.cfg.moneda=$("moneda").value; persist(); };
 
 // ---------- Pantalla de cuentas ----------
@@ -2080,7 +2099,7 @@ function renderAll(){
   renderCuentas();
   renderAvisos(k); renderKpis(k); renderCatChart(k); renderTrend(k); renderBudgets(k); renderMovs();
   $("recent").innerHTML = movRows(sortedMovs().slice(0,8));
-  if(document.activeElement?.closest?.("#tab-config")==null) renderConfig();
+  if(!_sinRedibujarAjustes) renderConfig();
   const cur=$("fCat").value; fillSelect($("fCat"),catsFor(tipoActual),catsFor(tipoActual).includes(cur)?cur:catsFor(tipoActual)[0]);
   fillCuentaSelect(editId ? $("fCuenta").value : (cuentaById(lastCuenta)?lastCuenta:($("fCuenta").value||"")));
   const curM=$("fMetodo").value; fillSelect($("fMetodo"),state.cfg.metodos,state.cfg.metodos.includes(curM)?curM:state.cfg.metodos[0]);
