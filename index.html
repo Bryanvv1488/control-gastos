@@ -182,6 +182,8 @@ dialog h2{font-size:16px;margin:0 0 4px}
 .aviso{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:8px;margin-bottom:6px;font-size:13px;line-height:1.5}
 .aviso.critical{background:var(--critical-bg)} .aviso.warning{background:var(--warning-bg)} .aviso.good{background:var(--good-bg)} .aviso.info{background:var(--surface-2)}
 .aviso button{margin-left:6px}
+#pasteTxt{width:100%;font:12px ui-monospace,SFMono-Regular,Consolas,monospace;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-1);color:var(--text-primary);resize:vertical;white-space:pre;overflow-x:auto}
+@media (max-width:700px){ #pasteTxt{font-size:14px} }
 .budget-group{font-size:12px;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 10px;display:flex;justify-content:space-between}
 .budget-group:first-child{margin-top:0}
 .tag{font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--surface-2);color:var(--text-secondary);margin-left:6px}
@@ -311,6 +313,7 @@ dialog h2{font-size:16px;margin:0 0 4px}
       <div class="spacer"></div>
       <span class="hint" id="flTotals"></span>
       <button class="small" onclick="showTab('importar')">Importar del banco</button>
+      <button class="small primary" onclick="irAPegar()">Pegar del banco</button>
     </div>
     <div class="card"><div class="table-wrap" id="movTable"></div></div>
   </section>
@@ -321,6 +324,14 @@ dialog h2{font-size:16px;margin:0 0 4px}
       <h2>1. Sube el estado de cuenta</h2>
       <p class="sub">Excel (.xlsx / .xls) o CSV descargado del banco. Puede traer varias hojas (una por banco). Se reconocen archivos con columnas Fecha / Descripción / Débitos / Créditos / Monto / Moneda y el formato de BAC sin encabezados.</p>
       <input type="file" id="impFile" accept=".xlsx,.xls,.csv" style="max-width:420px">
+      <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:16px" id="pasteBox">
+        <b style="font-size:13px">…o pega los movimientos copiados de la página del banco</b>
+        <p class="hint" style="margin:4px 0 10px">Selecciona las filas en la página o app web del banco (fecha, descripción y monto), cópialas y pégalas aquí. Montos en colones y dólares se reconocen solos.</p>
+        <label class="f" style="max-width:320px">Banco o tarjeta <input id="pasteBanco" list="pasteBancos" placeholder="Ej. BAC" autocomplete="off"></label>
+        <datalist id="pasteBancos"></datalist>
+        <textarea id="pasteTxt" rows="6" spellcheck="false" placeholder="25/11/2026&#9;COMPASS RUTA 32 RUTA 2 SAN JOSE&#9;70.00 CRC&#10;27/11/2026&#9;ANTHROPIC* CLAUDE SUB&#9;&#9;20.00 USD"></textarea>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="primary" id="btnPaste">Revisar movimientos pegados</button><button id="btnPasteClear">Limpiar</button></div>
+      </div>
       <p class="hint" style="margin-top:10px">Los pagos a la tarjeta se marcan como “Omitir” para no contar dos veces lo que ya gastaste. Lo que ya importaste antes se detecta y no se duplica. La app recuerda cómo clasificas cada comercio y la próxima vez lo sugiere sola.</p>
     </div>
     <div class="card" id="impStep2" style="display:none">
@@ -1408,9 +1419,12 @@ document.addEventListener("keydown", e=>{
   if(e.key==="Escape"){ e.preventDefault(); cancelarFila(); }
 });
 function sortedMovs(){ return [...state.movs].sort((a,b)=>b.fecha.localeCompare(a.fecha) || b.id.localeCompare(a.id)); }
+let flMesInit = false;
 function renderMovs(){
-  const meses = [...new Set(state.movs.map(per))].sort().reverse();
-  const curM = $("flMes").value, curC=$("flCat").value;
+  const actual = periodoDe(todayISO());
+  const meses = [...new Set([...state.movs.map(per), actual])].sort().reverse();
+  // la primera vez abre en el mes de presupuesto actual (igual que el Panel)
+  const curM = flMesInit ? $("flMes").value : actual, curC=$("flCat").value; flMesInit = true;
   $("flMes").innerHTML = `<option value="">Todos los meses</option>`+meses.map(k=>`<option value="${k}" ${k===curM?"selected":""}>${ymLabel(k)}</option>`).join("");
   const cats = [...new Set([...state.cfg.catGasto.map(c=>c[0]),...state.cfg.catIngreso,...state.movs.map(m=>m.categoria)])];
   $("flCat").innerHTML = `<option value="">Todas las categorías</option>`+cats.map(c=>`<option ${c===curC?"selected":""}>${esc(c)}</option>`).join("");
@@ -1424,16 +1438,19 @@ function renderMovs(){
     $("flTotals").innerHTML = `${n} · Ingresos registrados <b class="amt-i">${fmt(ti)}</b> · Gastos <b class="amt-g">${fmt(tg)}</b> · Neto <b>${fmt(ti-tg)}</b>`;
   }else{
     // igual que el presupuesto: ingreso esperado o real (y en el mes actual, más lo que hay en bancos)
-    let base, bal, reg, conBancos;
-    if(fm){ const r=resumenMes(fm); base=r.base; bal=r.bal; reg=r.real; conBancos=r.modoCuentas; }
+    let base, bal, reg, conBancos, nota="";
+    if(fm){ const r=resumenMes(fm); base=r.base; bal=r.bal; reg=r.real; conBancos=r.modoCuentas;
+      if(fm===periodoDe(todayISO()) && !conBancos) nota = ` <span class="hint">· no hay cuentas bancarias activas para sumar (pestaña Cuentas)</span>`;
+      if(conBancos) nota = ` <span class="hint">(esperado ${fmt(r.porRecibir)} + bancos ${fmt(r.bancos)})</span>`; }
     else{
       // todos los meses: suma el ingreso de cada mes (real o esperado) sin saldos de banco, para no contar dos veces lo ahorrado
       const meses=[...new Set(state.movs.map(per))];
       base=sum(meses.map(k=>ingresoConsiderado(k,totalsFor(k).ing))); reg=ti; bal=base-tg; conBancos=false;
+      const tc=totalesCuentas(); if(state.cuentas.some(c=>!isCard(c))) nota = ` · En bancos hoy <b>${fmt(tc.act)}</b> <span class="hint">(se suma al filtrar el mes actual)</span>`;
     }
     const lbl = conBancos ? "Dinero del mes" : "Ingresos";
     const tip = conBancos ? "Ingreso esperado (o lo que falta recibir) + saldo hoy en bancos, igual que en Presupuestos" : "El mayor entre el ingreso registrado y el esperado de cada mes, igual que en Presupuestos";
-    $("flTotals").innerHTML = `${n} · <span title="${tip}">${lbl} <b class="amt-i">${fmt(base)}</b></span>${reg!==base?` <span class="hint">(registrado ${fmt(reg)})</span>`:""} · Gastos <b class="amt-g">${fmt(tg)}</b> · Balance <b class="${bal<0?"amt-g":""}">${fmt(bal)}</b>`;
+    $("flTotals").innerHTML = `${n} · <span title="${tip}">${lbl} <b class="amt-i">${fmt(base)}</b></span>${conBancos?"":(reg!==base?` <span class="hint">(registrado ${fmt(reg)})</span>`:"")}${conBancos?nota:""} · Gastos <b class="amt-g">${fmt(tg)}</b> · Balance <b class="${bal<0?"amt-g":""}">${fmt(bal)}</b>${conBancos?"":nota}`;
   }
 }
 function budgetItem(c,p,g,tipo){
@@ -1780,10 +1797,12 @@ function parseMonto(v){
   return {n: neg?-n:n, cur};
 }
 function monedaDe(v){ const s=sinAcentos(String(v||"")).toUpperCase(); if(/USD|DOLAR/.test(s)) return "USD"; if(/EUR/.test(s)) return "EUR"; if(/CRC|COLON/.test(s)) return "CRC"; return null; }
+let _fechaMD=false;   // true si el texto pegado viene como mes/día/año
 function parseFecha(v){
   if(v instanceof Date && !isNaN(v)) return v.getFullYear()+"-"+String(v.getMonth()+1).padStart(2,"0")+"-"+String(v.getDate()).padStart(2,"0");
   const s=String(v??"").trim(); let m;
-  if((m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))){ let y=+m[3]; if(y<100) y+=2000; return y+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0"); }
+  if((m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))){ let y=+m[3]; if(y<100) y+=2000; const d=_fechaMD?m[2]:m[1], mo=_fechaMD?m[1]:m[2];
+    if(+mo<1 || +mo>12 || +d<1 || +d>31) return null; return y+"-"+mo.padStart(2,"0")+"-"+d.padStart(2,"0"); }
   if((m=s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return m[0];
   return null;
 }
@@ -1819,20 +1838,50 @@ function parseSheet(rows, banco){
     });
     return out;
   }
-  // Sin encabezados (ej. BAC): filas con fecha + descripción + montos con moneda; filas con número de tarjeta marcan la tarjeta
+  // Sin encabezados. Reconoce dos estilos:
+  //  · BAC: fecha | descripción | monto colones ("70.00 CRC") | monto dólares ("20.00 USD"); filas con número de tarjeta marcan la tarjeta
+  //  · Promerica: fecha | tarjeta | descripción | débitos | créditos | moneda (COLONES / DOLARES)
+  const esMonedaTxt = c => /^(COLONES|DOLARES|DÓLARES|CRC|USD|EUR|EUROS|₡|\$)$/i.test(String(c??"").trim());
+  const esTarjetaTxt = c => /^\d{3,}[*xX•]{3,}\d{4}$|^[*xX•]{4,}\s*\d{4}$/.test(String(c??"").replace(/[\s-]/g,""));
+  const esNumero = c => { const t=String(c??"").replace(/ /g," ").trim(); return typeof c==="number" || (t!=="" && /^[-(]?\s*[₡$]?\s*[\d.,]+\s*(CRC|USD|EUR|COLONES|DOLARES)?\s*\)?-?$/i.test(t)); };
   let tarjeta="";
   rows.forEach(r=>{
     const cells=r.map(c=>c);
     const txt=cells.map(c=>c instanceof Date?"":String(c??"")).join(" ");
-    const mt=txt.match(/\d{4}-?\d{2}[\d*]{2}-?[\d*]{4}-?(\d{4})|\*{4,}\s*-?(\d{4})/);
-    const fecha=parseFecha(cells[0]);
-    if(!fecha){ if(mt) tarjeta=mt[1]||mt[2]||""; return; }
-    const desc=String(cells[1]??"").trim(); if(!desc) return;
-    let found=null;
-    for(let j=2;j<cells.length;j++){ const p=parseMonto(cells[j]); if(p && p.n){ found={...p, j}; break; } }
-    if(!found) return;
-    let cur=found.cur; if(!cur && cells.length>=4) cur = found.j===2?"CRC":"USD";
-    out.push({banco, tarjeta, fecha, desc, monto:Math.round(Math.abs(found.n)*100)/100, moneda:cur||state.cfg.moneda, credito: found.n<0});
+    const mt=txt.match(/\d{4}-?\d{2}[\d*]{2}-?[\d*]{4}-?(\d{4})|\*{4,}\s*-?(\d{4})|\d{3,}\*{3,}(\d{4})/);
+    const iF = cells.findIndex(c=>parseFecha(c)); 
+    if(iF<0){ if(mt) tarjeta=mt[1]||mt[2]||mt[3]||""; return; }
+    const fecha=parseFecha(cells[iF]);
+    // descripción: el primer texto después de la fecha que no sea número, moneda ni número de tarjeta
+    let iD=-1;
+    for(let j=iF+1;j<cells.length;j++){ const c=cells[j]; const t=String(c??"").trim(); if(!t || esNumero(c) || esMonedaTxt(c) || esTarjetaTxt(c) || t==="0") continue; iD=j; break; }
+    if(iD<0) return;
+    const desc=String(cells[iD]).trim();
+    let tarjFila = tarjeta;
+    cells.slice(iF+1,iD).forEach(c=>{ if(esTarjetaTxt(c)) tarjFila = String(c).replace(/\D/g,"").slice(-4); });
+    const iM = cells.findIndex((c,j)=>j>iD && esMonedaTxt(c));
+    let n=0, cur=null, credito=false;
+    if(iM>-1){
+      // estilo Promerica: [débito, crédito] antes de la columna de moneda
+      cur = monedaDe(cells[iM]) || (/\$/.test(cells[iM])?"USD":/₡/.test(cells[iM])?"CRC":null);
+      const slots = cells.slice(iD+1, iM);
+      const nums = slots.map(c=>parseMonto(c));
+      if(slots.length>=2){
+        const d=nums[0], c=nums[1];
+        if(d && d.n){ n=d.n; credito=d.n<0; } else if(c && c.n){ n=c.n; credito=true; }
+      }else{
+        const x=nums.find(v=>v && v.n); if(x){ n=x.n; credito = x.n<0 || /\b(PAGO|CREDITO|ABONO|DEVOLUCION|REVERSION|REINTEGRO)\b/.test(normFull(desc)); }
+      }
+    }else{
+      // estilo BAC: primer monto distinto de cero; la moneda viene en el texto o por la columna (colones / dólares)
+      let found=null;
+      for(let j=iD+1;j<cells.length;j++){ const p=parseMonto(cells[j]); if(p && p.n){ found={...p, j}; break; } }
+      if(!found) return;
+      n=found.n; credito=found.n<0; cur=found.cur;
+      if(!cur && cells.length-iD-1>=2) cur = found.j===iD+1 ? "CRC" : "USD";
+    }
+    if(!n) return;
+    out.push({banco, tarjeta:tarjFila, fecha, desc, monto:Math.round(Math.abs(n)*100)/100, moneda:cur||state.cfg.moneda, credito});
   });
   return out;
 }
@@ -1877,6 +1926,10 @@ function sugerir(row, banco){
 }
 function impKey(r, occ){ return [r.banco, r.tarjeta, r.fecha, normFull(r.desc), r.monto.toFixed(2), r.moneda, occ].join("|"); }
 
+function bancoImport(nombre, n){
+  const prev = (state.cfg.importBancos||{})[nombre] || {};
+  return { nombre, n, metodo: prev.metodo || (state.cfg.metodos.find(m=>/cr[eé]dito/i.test(m))||state.cfg.metodos[0]), cuenta: prev.cuenta && cuentaById(prev.cuenta) ? prev.cuenta : "", pagoDesde: prev.pagoDesde && cuentaById(prev.pagoDesde) ? prev.pagoDesde : "" };
+}
 async function leerArchivoBanco(file){
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf,{type:"array",cellDates:true});
@@ -1885,27 +1938,47 @@ async function leerArchivoBanco(file){
     const data = XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});
     const parsed = parseSheet(data, wb.SheetNames.length>1 ? sn : file.name.replace(/\.\w+$/,""));
     if(!parsed.length) return;
-    const nombre = parsed[0].banco;
-    const prev = (state.cfg.importBancos||{})[nombre] || {};
-    bancos.push({ nombre, n:parsed.length, metodo: prev.metodo || (state.cfg.metodos.find(m=>/cr[eé]dito/i.test(m))||state.cfg.metodos[0]), cuenta: prev.cuenta && cuentaById(prev.cuenta) ? prev.cuenta : "", pagoDesde: prev.pagoDesde && cuentaById(prev.pagoDesde) ? prev.pagoDesde : "" });
+    bancos.push(bancoImport(parsed[0].banco, parsed.length));
     rows.push(...parsed);
   });
   if(!rows.length) throw new Error("No encontré movimientos en el archivo. Debe tener fechas, descripciones y montos (con encabezados como Fecha / Descripción / Débitos / Créditos, o en el formato de BAC).");
-  // claves de duplicado
-  const existentes = new Set([...state.movs, ...state.transfers].map(m=>m.imp).filter(Boolean));
+  prepararImport(bancos, rows, file.name);
+}
+// Texto copiado de la página del banco: una fila por línea, columnas separadas por tabulador (o 2+ espacios)
+function leerTextoBanco(texto, banco){
+  banco = (banco||"").trim() || "Banco";
+  const filas = texto.split(/\r?\n/).map(l=>l.replace(/ /g," ")).filter(l=>l.trim())
+    .map(l=> l.includes("\t") ? l.split("\t").map(x=>x.trim()) : l.trim().split(/\s{2,}/));
+  // ¿día/mes o mes/día? Si algún primer número pasa de 12 es día/mes; si es el segundo, mes/día (Excel en inglés)
+  let dm=false, md=false;
+  texto.replace(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/g,(_,a,b)=>{ if(+a>12) dm=true; if(+b>12) md=true; return _; });
+  _fechaMD = md && !dm;
+  let parsed; try{ parsed = parseSheet(filas, banco); } finally{ _fechaMD=false; }
+  if(!parsed.length) throw new Error("No reconocí movimientos en el texto. Cada línea debe tener fecha (dd/mm/aaaa), descripción y monto, por ejemplo: 25/11/2026  COMPASS RUTA 32  70.00 CRC");
+  prepararImport([bancoImport(banco, parsed.length)], parsed, "texto pegado");
+}
+function prepararImport(bancos, rows, origen){
+  // claves de duplicado: exacta, y además una "flexible" (fecha + descripción + monto) para reconocer lo ya importado
+  // aunque venga de otra fuente (archivo vs. texto pegado, con o sin número de tarjeta)
+  const previos = [...state.movs, ...state.transfers].map(m=>m.imp).filter(Boolean);
+  const existentes = new Set(previos);
+  const flex = {}; previos.forEach(k=>{ const p=k.split("|"); const f=[p[2],p[3],p[4],p[5]].join("|"); flex[f]=(flex[f]||0)+1; });
   const bancoPorNombre = Object.fromEntries(bancos.map(b=>[b.nombre,b]));
   const occ = {};
   rows.forEach((r,i)=>{
     const base = impKey(r,""); occ[base]=(occ[base]||0)+1; r.key = impKey(r,occ[base]);
-    r.i=i; r.dup = existentes.has(r.key);
+    const f=[r.fecha, normFull(r.desc), r.monto.toFixed(2), r.moneda].join("|");
+    r.i=i; r.dup = existentes.has(r.key) || (flex[f]>0);
+    if(r.dup && flex[f]>0) flex[f]--;
     const b = bancoPorNombre[r.banco];
     const s = sugerir(r, b);
     r.periodo = periodoDe(r.fecha, corteDeCuenta(b.cuenta)); r.perManual=false;
     r.accion = r.dup ? "Omitir" : s.accion; r.categoria = s.categoria || ""; r.otra = s.otra || ""; r.fuente = r.dup ? "duplicado" : s.fuente; r.tocada=false;
   });
   rows.sort((a,b)=>a.banco.localeCompare(b.banco) || b.fecha.localeCompare(a.fecha));
-  imp = { archivo:file.name, bancos, rows, filtro:"todos" };
+  imp = { archivo:origen, bancos, rows, filtro:"todos" };
   renderImport();
+  $("impStep2").scrollIntoView({behavior:"smooth", block:"start"});
 }
 function cercaCorte(fecha, corte){ const c=Number(corte||state.cfg.diaCorte)||0; return c && +fecha.slice(8,10)===c; }
 function corteBanco(nombre){ const b=imp && imp.bancos.find(x=>x.nombre===nombre); return b ? corteDeCuenta(b.cuenta) : undefined; }
@@ -2006,13 +2079,26 @@ function confirmarImport(){
   imp.rows.filter(r=>!r.dup && (r.tocada || r.fuente==="sugerida" || r.fuente==="aprendida")).forEach(r=>{
     state.cfg.reglas[normDesc(r.desc)] = r.accion==="Transferencia" ? { accion:r.accion, categoria:"", otra:r.otra } : { accion:r.accion, categoria:r.categoria };
   });
-  const n=aImp.length; imp=null; renderImport(); $("impFile").value="";
+  const n=aImp.length; imp=null; renderImport(); $("impFile").value=""; $("pasteTxt").value="";
   persist(); showTab("movs"); toast(`Se importaron ${n-nT} movimientos`+(nT?` y ${nT} transferencia${nT>1?"s":""}`:""));
 }
 
 $("impFile").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ await leerArchivoBanco(f); }catch(err){ console.error(err); toast(err.message); } };
 document.querySelectorAll("#impFiltros button").forEach(b=>b.onclick=()=>{ imp.filtro=b.dataset.f; renderImport(); });
 $("btnImportar").onclick=confirmarImport;
+window.irAPegar = () => { showTab("importar"); llenarBancosPegar(); $("pasteBox").scrollIntoView({behavior:"smooth",block:"center"}); setTimeout(()=>$("pasteTxt").focus(),300); };
+function llenarBancosPegar(){
+  const nombres=[...new Set([...Object.keys(state.cfg.importBancos||{}), ...state.cuentas.filter(isCard).map(c=>c.nombre)])];
+  $("pasteBancos").innerHTML = nombres.map(n=>`<option value="${esc(n)}">`).join("");
+  if(!$("pasteBanco").value) $("pasteBanco").value = state.cfg.ultimoBancoPegado || nombres[0] || "";
+}
+$("btnPaste").onclick=()=>{
+  const t=$("pasteTxt").value; if(!t.trim()){ toast("Pega primero los movimientos"); $("pasteTxt").focus(); return; }
+  const banco=$("pasteBanco").value.trim(); if(!banco){ toast("Escribe de qué banco o tarjeta son"); $("pasteBanco").focus(); return; }
+  try{ leerTextoBanco(t, banco); state.cfg.ultimoBancoPegado = banco; saveLocal(); toast(`${imp.rows.length} movimiento${imp.rows.length>1?"s":""} reconocido${imp.rows.length>1?"s":""}`); }
+  catch(err){ toast(err.message); }
+};
+$("btnPasteClear").onclick=()=>{ $("pasteTxt").value=""; $("pasteTxt").focus(); };
 $("btnImpCancel").onclick=()=>{ imp=null; $("impFile").value=""; renderImport(); };
 
 // ---------- Cuotas (tasa cero / extrafinanciamientos) ----------
@@ -2181,6 +2267,7 @@ function renderAll(){
   const curM=$("fMetodo").value; fillSelect($("fMetodo"),state.cfg.metodos,state.cfg.metodos.includes(curM)?curM:state.cfg.metodos[0]);
 }
 function showTab(t){
+  if(t==="importar" && typeof llenarBancosPegar==="function") llenarBancosPegar();
   document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("active",b.dataset.tab===t));
   document.querySelectorAll(".tab").forEach(s=>s.classList.toggle("active",s.id==="tab-"+t));
 }
