@@ -1418,7 +1418,23 @@ function renderMovs(){
   const list = sortedMovs().filter(m=>(!fm||per(m)===fm)&&(!ft||m.tipo===ft)&&(!fc||m.categoria===fc)&&(!fx||(m.descripcion+" "+m.categoria).toLowerCase().includes(fx)));
   $("movTable").innerHTML = movRows(list);
   const ti=sum(list.filter(m=>m.tipo==="Ingreso").map(m=>m.monto)), tg=sum(list.filter(m=>m.tipo==="Gasto").map(m=>m.monto));
-  $("flTotals").innerHTML = `${list.length} movimientos · Ingresos <b class="amt-i">${fmt(ti)}</b> · Gastos <b class="amt-g">${fmt(tg)}</b> · Balance <b>${fmt(ti-tg)}</b>`;
+  const n = `${list.length} movimiento${list.length===1?"":"s"}`;
+  if(ft || fc || fx){
+    // con filtros de tipo/categoría/texto solo se suman los movimientos que se ven
+    $("flTotals").innerHTML = `${n} · Ingresos registrados <b class="amt-i">${fmt(ti)}</b> · Gastos <b class="amt-g">${fmt(tg)}</b> · Neto <b>${fmt(ti-tg)}</b>`;
+  }else{
+    // igual que el presupuesto: ingreso esperado o real (y en el mes actual, más lo que hay en bancos)
+    let base, bal, reg, conBancos;
+    if(fm){ const r=resumenMes(fm); base=r.base; bal=r.bal; reg=r.real; conBancos=r.modoCuentas; }
+    else{
+      // todos los meses: suma el ingreso de cada mes (real o esperado) sin saldos de banco, para no contar dos veces lo ahorrado
+      const meses=[...new Set(state.movs.map(per))];
+      base=sum(meses.map(k=>ingresoConsiderado(k,totalsFor(k).ing))); reg=ti; bal=base-tg; conBancos=false;
+    }
+    const lbl = conBancos ? "Dinero del mes" : "Ingresos";
+    const tip = conBancos ? "Ingreso esperado (o lo que falta recibir) + saldo hoy en bancos, igual que en Presupuestos" : "El mayor entre el ingreso registrado y el esperado de cada mes, igual que en Presupuestos";
+    $("flTotals").innerHTML = `${n} · <span title="${tip}">${lbl} <b class="amt-i">${fmt(base)}</b></span>${reg!==base?` <span class="hint">(registrado ${fmt(reg)})</span>`:""} · Gastos <b class="amt-g">${fmt(tg)}</b> · Balance <b class="${bal<0?"amt-g":""}">${fmt(bal)}</b>`;
+  }
 }
 function budgetItem(c,p,g,tipo){
   if(!p){
