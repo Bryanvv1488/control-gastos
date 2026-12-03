@@ -1856,7 +1856,7 @@ function parseSheet(rows, banco){
   // Sin encabezados. Reconoce dos estilos:
   //  · BAC: fecha | descripción | monto colones ("70.00 CRC") | monto dólares ("20.00 USD"); filas con número de tarjeta marcan la tarjeta
   //  · Promerica: fecha | tarjeta | descripción | débitos | créditos | moneda (COLONES / DOLARES)
-  const esMonedaTxt = c => /^(COLONES|DOLARES|DÓLARES|CRC|USD|EUR|EUROS|₡|\$)$/i.test(String(c??"").trim());
+  const esMonedaTxt = c => /^(COLONES|D[OÓ]LARES|EUROS?)(\s+[A-ZÁÉÍÓÚÑ]+)*$|^(CRC|USD|EUR|₡|\$)$/i.test(String(c??"").trim());
   const esTarjetaTxt = c => /^\d{3,}[*xX•]{3,}\d{4}$|^[*xX•]{4,}\s*\d{4}$/.test(String(c??"").replace(/[\s-]/g,""));
   const esNumero = c => { const t=String(c??"").replace(/ /g," ").trim(); return typeof c==="number" || (t!=="" && /^[-(]?\s*[₡$]?\s*[\d.,]+\s*(CRC|USD|EUR|COLONES|DOLARES)?\s*\)?-?$/i.test(t)); };
   let tarjeta="";
@@ -1962,8 +1962,22 @@ async function leerArchivoBanco(file){
 // Texto copiado de la página del banco: una fila por línea, columnas separadas por tabulador (o 2+ espacios)
 function leerTextoBanco(texto, banco){
   banco = (banco||"").trim() || "Banco";
-  const filas = texto.split(/\r?\n/).map(l=>l.replace(/ /g," ")).filter(l=>l.trim())
-    .map(l=> l.includes("\t") ? l.split("\t").map(x=>x.trim()) : l.trim().split(/\s{2,}/));
+  const lineas = texto.split(/\r?\n/).map(l=>l.replace(/ /g," ")).filter(l=>l.trim());
+  const esFechaSola = l => /^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}$/.test(l.trim());
+  let filas;
+  if(!lineas.some(l=>l.includes("\t")) && lineas.some(esFechaSola)){
+    // Formato "en columna" (ej. Promerica en web): cada dato en su propia línea.
+    // Un movimiento empieza en una línea que es solo fecha y que no va seguida de otra fecha.
+    const L = lineas.map(l=>l.trim());
+    filas=[]; let cur=null;
+    L.forEach((l,i)=>{
+      if(esFechaSola(l) && i+1<L.length && !esFechaSola(L[i+1])){ if(cur) filas.push(cur); cur=[l]; }
+      else if(cur) cur.push(l.replace(/\s{2,}/g," "));
+    });
+    if(cur) filas.push(cur);
+  }else{
+    filas = lineas.map(l=> l.includes("\t") ? l.split("\t").map(x=>x.trim()) : l.trim().split(/\s{2,}/));
+  }
   // ¿día/mes o mes/día? Si algún primer número pasa de 12 es día/mes; si es el segundo, mes/día (Excel en inglés)
   let dm=false, md=false;
   texto.replace(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/g,(_,a,b)=>{ if(+a>12) dm=true; if(+b>12) md=true; return _; });
