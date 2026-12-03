@@ -126,7 +126,7 @@ tr:hover td{background:var(--surface-2)}
 .acc-table td{vertical-align:middle}
 .acc-table input[type=checkbox]{width:auto;transform:scale(1.2);cursor:pointer}
 .acc-inactive td{opacity:.55}
-.acc-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.acc-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
 .acc-totals .label{font-size:12px;color:var(--text-secondary)}
 .acc-totals .value{font-size:20px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
 .proj-sub{border-top:1px solid var(--border);margin-top:18px;padding-top:16px}
@@ -176,6 +176,12 @@ details.menu[open] > summary{background:var(--surface-2)}
   .verdict{font-size:13px}
   .grid.charts[style]{grid-template-columns:1fr!important}
 }
+dialog{border:1px solid var(--border);border-radius:14px;background:var(--surface-1);color:var(--text-primary);padding:18px;width:min(420px,calc(100vw - 24px));box-shadow:0 12px 40px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h2{font-size:16px;margin:0 0 4px}
+.aviso{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:8px;margin-bottom:6px;font-size:13px;line-height:1.5}
+.aviso.critical{background:var(--critical-bg)} .aviso.warning{background:var(--warning-bg)} .aviso.good{background:var(--good-bg)} .aviso.info{background:var(--surface-2)}
+.aviso button{margin-left:6px}
 .budget-group{font-size:12px;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 10px;display:flex;justify-content:space-between}
 .budget-group:first-child{margin-top:0}
 .tag{font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--surface-2);color:var(--text-secondary);margin-left:6px}
@@ -245,6 +251,7 @@ details.menu[open] > summary{background:var(--surface-2)}
       <label>Mes de presupuesto: <input type="month" id="monthSel" style="width:auto;display:inline-block"></label>
       <span class="hint" id="rangoSel"></span>
     </div>
+    <div class="card" id="avisosCard" style="margin-bottom:16px;display:none"><h2>Avisos</h2><div id="avisos"></div></div>
     <div class="grid kpis">
       <div class="card kpi"><div class="label" id="kIngL">Ingresos del mes</div><div class="value amt-i" id="kIng">—</div><div class="delta" id="kIngD"></div></div>
       <div class="card kpi"><div class="label">Gastos del mes</div><div class="value amt-g" id="kGas">—</div><div class="delta" id="kGasD"></div></div>
@@ -343,6 +350,10 @@ details.menu[open] > summary{background:var(--surface-2)}
       <div class="card"><h2>Presupuesto vs. gasto real</h2><div id="budgetList"></div></div>
       <div class="card"><h2>Resumen mensual (histórico)</h2><div class="table-wrap" id="histTable"></div></div>
     </div>
+    <div class="grid charts" style="margin-top:16px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)">
+      <div class="card"><h2>Cuotas y compras a plazos</h2><div id="cuotasBox"></div></div>
+      <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0">Metas de ahorro</h2><button class="small primary" id="btnNuevaMeta">+ Nueva meta</button></div><div id="metasBox"></div></div>
+    </div>
   </section>
 
   <!-- CUENTAS -->
@@ -356,11 +367,19 @@ details.menu[open] > summary{background:var(--surface-2)}
             <label class="f">Nombre <input type="text" id="aNombre" required maxlength="60" placeholder="Ej. Ahorros BN, Planilla BAC…"></label>
             <label class="f">Banco / entidad <input type="text" id="aBanco" maxlength="60" placeholder="Ej. Banco Nacional"></label>
             <div class="row2">
-              <label class="f">Tipo <select id="aTipo"><option>Ahorros</option><option>Corriente</option><option>Efectivo</option><option>Inversión / CDP</option><option>Otra</option></select></label>
+              <label class="f">Tipo <select id="aTipo"><option>Ahorros</option><option>Corriente</option><option>Efectivo</option><option>Inversión / CDP</option><option>Tarjeta de crédito</option><option>Otra</option></select></label>
               <label class="f">Moneda <select id="aMoneda"></select></label>
             </div>
-            <label class="f">Saldo actual <input type="number" id="aSaldo" step="0.01" required placeholder="0.00"></label>
-            <label class="f" style="display:flex;gap:8px;align-items:center;color:var(--text-primary);font-size:13px"><input type="checkbox" id="aActiva" checked style="width:auto;margin:0"> Activa para el presupuesto</label>
+            <label class="f"><span id="aSaldoLbl">Saldo actual</span> <input type="number" id="aSaldo" step="0.01" required placeholder="0.00"></label>
+            <div id="aTarjeta" style="display:none">
+              <div class="row2">
+                <label class="f">Día de corte <input type="number" id="aCorte" min="1" max="31" placeholder="Ej. 24"></label>
+                <label class="f">Día de pago <input type="number" id="aPago" min="1" max="31" placeholder="Ej. 10"></label>
+              </div>
+              <label class="f">Límite de crédito (opcional) <input type="number" id="aLimite" min="0" step="0.01"></label>
+              <p class="hint" style="margin:-4px 0 10px">Las compras registradas con esta tarjeta suben la deuda; el pago de la tarjeta se registra como <b>transferencia</b> desde tu banco (no como gasto). El día de corte de la tarjeta define el mes de presupuesto de sus compras.</p>
+            </div>
+            <label class="f" style="display:flex;gap:8px;align-items:center;color:var(--text-primary);font-size:13px"><input type="checkbox" id="aActiva" checked style="width:auto;margin:0"> <span id="aActivaLbl">Activa para el presupuesto</span></label>
             <div class="form-actions">
               <button type="submit" class="primary" id="aSubmit">Agregar cuenta</button>
               <button type="button" id="aCancel" style="display:none">Cancelar</button>
@@ -429,6 +448,23 @@ details.menu[open] > summary{background:var(--surface-2)}
     </div>
   </section>
 </main>
+<dialog id="dlgPago"><form id="pagoForm" autocomplete="off">
+  <h2>Registrar pago</h2><p class="hint" id="pgCat" style="margin:0 0 12px"></p>
+  <label class="f">Monto <input type="number" id="pgMonto" step="0.01" min="0.01" required></label>
+  <div class="row2"><label class="f">Fecha <input type="date" id="pgFecha" required></label><label class="f">Mes de presupuesto <input type="month" id="pgPeriodo" required></label></div>
+  <label class="f">Cuenta o tarjeta <select id="pgCuenta"></select></label>
+  <label class="f">Método de pago <select id="pgMetodo"></select></label>
+  <label class="f">Descripción <input type="text" id="pgDesc" maxlength="120"></label>
+  <div class="form-actions"><button type="submit" class="primary">Registrar</button><button type="button" id="pgCancel">Cancelar</button></div>
+</form></dialog>
+<dialog id="dlgMeta"><form id="metaForm" autocomplete="off">
+  <h2 id="mtTitulo">Nueva meta de ahorro</h2><p class="hint" style="margin:0 0 12px">La app calcula cuánto apartar cada mes para llegar a tiempo.</p>
+  <label class="f">Nombre <input type="text" id="mtNombre" maxlength="60" placeholder="Ej. Fondo de emergencia" required></label>
+  <div class="row2"><label class="f">Monto objetivo <input type="number" id="mtObjetivo" min="1" step="0.01" required></label><label class="f">Para cuándo <input type="month" id="mtFecha" required></label></div>
+  <label class="f">¿Dónde lo estás ahorrando? <select id="mtCuenta"></select></label>
+  <label class="f" id="mtAhorradoLbl">Lo que llevas ahorrado <input type="number" id="mtAhorrado" min="0" step="0.01" placeholder="0"></label>
+  <div class="form-actions"><button type="submit" class="primary">Guardar</button><button type="button" id="mtCancel">Cancelar</button></div>
+</form></dialog>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast"></div>
 
@@ -543,7 +579,7 @@ const DEFAULTS = {
   catIngreso: ["Salario","Ingresos extra","Intereses / Inversiones","Reembolsos","Otros ingresos"],
   metodos: ["Efectivo","Tarjeta de débito","Tarjeta de crédito","SINPE Móvil","Transferencia"]
 };
-let state = { movs: [], cuentas: [], transfers: [], cfg: structuredClone(DEFAULTS) };
+let state = { movs: [], cuentas: [], transfers: [], metas: [], cfg: structuredClone(DEFAULTS) };
 let fileHandle = null;
 let tipoActual = "Gasto";
 let editId = null;
@@ -552,7 +588,7 @@ let periodoManual = false;
 
 function loadLocal(){
   try{ const s = JSON.parse(localStorage.getItem(LS_KEY)); if(s && s.movs){ state = s; state.cfg = Object.assign(structuredClone(DEFAULTS), s.cfg); } }catch(e){}
-  state.cuentas = state.cuentas || []; state.transfers = state.transfers || [];
+  state.cuentas = state.cuentas || []; state.transfers = state.transfers || []; state.metas = state.metas || [];
   normalizeCfg(state.cfg); state.movs.forEach(m=>{ if(!m.periodo) m.periodo = periodoDe(m.fecha); });
   normalizeCfg(state.cfg);
 }
@@ -566,6 +602,7 @@ function normalizeCfg(cfg){
   cfg.tc = cfg.tc || {};
   cfg.reglas = cfg.reglas || {};
   cfg.importBancos = cfg.importBancos || {};
+  cfg.pagoFijo = cfg.pagoFijo || {};
   return cfg;
 }
 function tipoGasto(cat){ const c = state.cfg.catGasto.find(x=>x[0]===cat); return c ? c[2] : "Variable"; }
@@ -584,8 +621,8 @@ function fmtShort(n){
 }
 // Mes de presupuesto según el día de corte: del (corte+1) del mes anterior al (corte) de este mes = este mes.
 // Ej. corte 24: 25 nov – 24 dic → diciembre. Corte 0 = mes calendario.
-function periodoDe(fecha){
-  const c = Number(state.cfg.diaCorte)||0; if(!c || !fecha) return fecha ? fecha.slice(0,7) : "";
+function periodoDe(fecha, corte){
+  const c = Number(corte!==undefined && corte!==null && corte!=="" ? corte : state.cfg.diaCorte)||0; if(!c || !fecha) return fecha ? fecha.slice(0,7) : "";
   const d = +fecha.slice(8,10);
   return d > c ? addMonths(fecha.slice(0,7),1) : fecha.slice(0,7);
 }
@@ -646,22 +683,30 @@ function projection(k){
   const tc = totalesCuentas();
   // Ingreso del mes que ya está dentro del saldo de las cuentas activas: el registrado con cuenta activa y con fecha de hoy o antes.
   // Todo lo demás (sin cuenta, cuenta inactiva o con fecha futura) y lo que falte para llegar al esperado se toma como "por recibir".
-  const ingCuentaActiva = m => { const c = m.cuenta && cuentaById(m.cuenta); return !!(c && c.activa); };
+  const ingCuentaActiva = m => { const c = m.cuenta && cuentaById(m.cuenta); return !!(c && c.activa && !isCard(c)); };
   const ingresoEnCuentas = sum(t.ms.filter(m=>m.tipo==="Ingreso" && ingCuentaActiva(m) && m.fecha<=hoy).map(m=>m.monto));
   const ingresoSinCuenta = sum(t.ms.filter(m=>m.tipo==="Ingreso" && !ingCuentaActiva(m) && m.fecha<=hoy).map(m=>m.monto));
   const ingresoMes = Math.max(t.ing, esp);
   const ingresoPorRecibir = Math.max(0, ingresoMes - ingresoEnCuentas);
   const esMesActual = periodoDe(hoy)===k;
-  const nActivas = state.cuentas.filter(c=>c.activa).length;
+  const nActivas = state.cuentas.filter(c=>c.activa && !isCard(c)).length;
   // Gastos del mes que todavía no salieron de las cuentas activas: compras con tarjeta de crédito (se pagan después del corte)
-  const enCuentaActiva = m => { const c = m.cuenta && cuentaById(m.cuenta); return !!(c && c.activa); };
+  // Lo que todavía no sale de los bancos:
+  //  · si registraste tus tarjetas como cuentas: la deuda actual de las tarjetas activas (incluye cortes anteriores sin pagar)
+  //  · más las compras con método "Tarjeta de crédito" que no están ligadas a una tarjeta registrada (y son posteriores a su saldo base)
+  const tarjetas = state.cuentas.filter(isCard);
+  const ultimaBaseTarjeta = tarjetas.length ? tarjetas.map(c=>c.fechaBase.slice(0,10)).sort().pop() : "";
+  const enCuentaActiva = m => { const c = m.cuenta && cuentaById(m.cuenta); return !!(c && c.activa && !isCard(c)); };
+  const ligadaATarjeta = m => isCard(m.cuenta && cuentaById(m.cuenta));
   const esTarjeta = m => /cr[eé]dito/i.test(m.metodo||"");
-  const tarjetaPorPagar = sum(t.ms.filter(m=>m.tipo==="Gasto" && esTarjeta(m) && !enCuentaActiva(m)).map(m=>m.monto));
+  const tarjetaSinCuenta = sum(t.ms.filter(m=>m.tipo==="Gasto" && esTarjeta(m) && !enCuentaActiva(m) && !ligadaATarjeta(m) && (!ultimaBaseTarjeta || m.fecha>ultimaBaseTarjeta)).map(m=>m.monto));
+  const deudaTarjetas = Math.max(0, tc.deudaAct);
+  const tarjetaPorPagar = Math.round((deudaTarjetas + tarjetaSinCuenta)*100)/100;
   const modoCuentas = esMesActual && nActivas>0;
   const fondos = tc.act + ingresoPorRecibir;                          // dinero con que cuentas para el resto del mes
   const margenVarC = fondos - tarjetaPorPagar - fijoPend;             // lo que queda para variables
   const saldoCierre = margenVarC - varPend;                           // lo que quedaría en cuentas al cierre
-  return { ...t, ingresoEnCuentas, ingresoSinCuenta, ingresoMes, modoCuentas, fondos, tarjetaPorPagar, margenVarC, by, fv, fijoPend, cuentasAct: tc.act, sinTC: tc.sinTC, ingresoPorRecibir, saldoCierre, esMesActual, nActivas, varPend, fijosSinMonto, esp, ingreso, ingresoFuente: (esp>t.ing?"esperado":"registrado"), pendiente, comprometido, disponible, margenVar, diasRest, fijos, vars };
+  return { ...t, deudaTarjetas, tarjetaSinCuenta, ingresoEnCuentas, ingresoSinCuenta, ingresoMes, modoCuentas, fondos, tarjetaPorPagar, margenVarC, by, fv, fijoPend, cuentasAct: tc.act, sinTC: tc.sinTC, ingresoPorRecibir, saldoCierre, esMesActual, nActivas, varPend, fijosSinMonto, esp, ingreso, ingresoFuente: (esp>t.ing?"esperado":"registrado"), pendiente, comprometido, disponible, margenVar, diasRest, fijos, vars };
 }
 // ---------- Cuentas ----------
 const MONEDAS = {CRC:"Colones (₡)",USD:"Dólares ($)",EUR:"Euros (€)",MXN:"Pesos MXN"};
@@ -673,6 +718,18 @@ function fmtC(n,cur){ return new Intl.NumberFormat("es-CR",{style:"currency",cur
 // valor de 1 unidad de la moneda de la cuenta expresado en la moneda principal
 function rate(cur){ if(cur===state.cfg.moneda) return 1; const r=Number(state.cfg.tc[cur]); return r>0 ? r : null; }
 function cuentaById(id){ return state.cuentas.find(c=>c.id===id); }
+const TARJETA = "Tarjeta de crédito";
+function isCard(c){ return !!c && c.tipo===TARJETA; }
+function corteDeCuenta(id){ const c=cuentaById(id); return isCard(c) && Number(c.diaCorte) ? Number(c.diaCorte) : undefined; }
+// Próxima fecha (hoy o después) que cae en el día indicado del mes
+function proximoDia(dia){
+  if(!dia) return null; const h=new Date(todayISO()+"T00:00:00");
+  for(let i=0;i<2;i++){ const y=h.getFullYear(), m=h.getMonth()+i; const dim=new Date(y,m+1,0).getDate(); const d=new Date(y,m,Math.min(dia,dim)); if(d>=h) return d; }
+  return null;
+}
+function isoDe(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function diasHasta(d){ return Math.round((d - new Date(todayISO()+"T00:00:00"))/864e5); }
+function conv(monto, de, a){ const r1=rate(de)||1, r2=rate(a)||1; return Math.round(monto*r1/r2*100)/100; }
 function cuentaNombre(id){ if(!id) return ""; const c=cuentaById(id); return c ? c.nombre : "(cuenta eliminada)"; }
 // ¿el movimiento/transferencia ocurrió después del saldo base que escribió el usuario?
 function despuesDeBase(item, c){
@@ -686,14 +743,16 @@ function saldoCuenta(c){
   state.transfers.forEach(t=>{
     if(!despuesDeBase(t,c)) return;
     if(t.desde===c.id){ s -= t.monto; nMov++; }
-    if(t.hacia===c.id){ const o=cuentaById(t.desde); const ro=o?(rate(o.moneda)||1):1; s += t.monto*ro/r; nMov++; }
+    if(t.hacia===c.id){ const o=cuentaById(t.desde); const ro=rate(t.moneda || (o?o.moneda:state.cfg.moneda))||1; s += t.monto*ro/r; nMov++; }
   });
   return { saldo: Math.round(s*100)/100, enPrincipal: Math.round(s*r*100)/100, sinTC: c.moneda!==state.cfg.moneda && !rate(c.moneda), nMov };
 }
 function totalesCuentas(){
-  let act=0, inact=0, sinTC=[];
-  state.cuentas.forEach(c=>{ const s=saldoCuenta(c); if(s.sinTC) sinTC.push(c.moneda); if(c.activa) act+=s.enPrincipal; else inact+=s.enPrincipal; });
-  return { act, inact, total: act+inact, sinTC:[...new Set(sinTC)] };
+  let act=0, inact=0, deudaAct=0, deudaTot=0, sinTC=[];
+  state.cuentas.forEach(c=>{ const s=saldoCuenta(c); if(s.sinTC) sinTC.push(c.moneda);
+    if(isCard(c)){ deudaTot += -s.enPrincipal; if(c.activa) deudaAct += -s.enPrincipal; return; }
+    if(c.activa) act+=s.enPrincipal; else inact+=s.enPrincipal; });
+  return { act, inact, total: act+inact, deudaAct, deudaTot, sinTC:[...new Set(sinTC)] };
 }
 // ---------- Excel ----------
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -742,31 +801,39 @@ function buildWorkbook(){
   XLSX.utils.book_append_sheet(wb, ws3, "Por categoría");
 
   // Configuración (la app la lee al abrir el archivo)
-  const cfgRows = [["Clave","Valor","Presupuesto mensual","Tipo de gasto"],["Moneda",state.cfg.moneda,"",""],["Ingreso mensual esperado","",state.cfg.ingresoEsperado||0,""],["Día de corte",state.cfg.diaCorte,"",""]];
+  const cfgRows = [["Clave","Valor","Presupuesto mensual","Tipo de gasto","Extra"],["Moneda",state.cfg.moneda,"",""],["Ingreso mensual esperado","",state.cfg.ingresoEsperado||0,""],["Día de corte",state.cfg.diaCorte,"",""]];
   Object.entries(state.cfg.esperadoMes||{}).forEach(([k,v])=>cfgRows.push(["Ingreso esperado del mes",k,v,""]));
-  Object.entries(state.cfg.reglas||{}).forEach(([k,v])=>cfgRows.push(["Regla de clasificación",k,v.categoria||"",v.accion||""]));
-  Object.entries(state.cfg.importBancos||{}).forEach(([k,v])=>cfgRows.push(["Banco importación",k,v.metodo||"",cuentaNombre(v.cuenta)]));
+  Object.entries(state.cfg.reglas||{}).forEach(([k,v])=>cfgRows.push(["Regla de clasificación",k,v.categoria||"",v.accion||"",cuentaNombre(v.otra)]));
+  Object.entries(state.cfg.importBancos||{}).forEach(([k,v])=>cfgRows.push(["Banco importación",k,v.metodo||"",cuentaNombre(v.cuenta),cuentaNombre(v.pagoDesde)]));
+  Object.entries(state.cfg.pagoFijo||{}).forEach(([k,v])=>cfgRows.push(["Pago fijo",k,v.metodo||"",cuentaNombre(v.cuenta),""]));
   Object.entries(state.cfg.tc).forEach(([m,v])=>{ if(v) cfgRows.push(["Tipo de cambio "+m,v,"",""]); });
   state.cfg.catGasto.forEach(([c,p,t])=>cfgRows.push(["Categoría gasto",c,p||0,t]));
   state.cfg.catIngreso.forEach(c=>cfgRows.push(["Categoría ingreso",c,"",""]));
   state.cfg.metodos.forEach(c=>cfgRows.push(["Método de pago",c,"",""]));
   const ws4 = XLSX.utils.aoa_to_sheet(cfgRows);
-  ws4["!cols"]=[{wch:24},{wch:40},{wch:20},{wch:14}];
+  ws4["!cols"]=[{wch:24},{wch:40},{wch:20},{wch:18},{wch:20}];
   XLSX.utils.book_append_sheet(wb, ws4, "Configuración");
 
   // Cuentas
-  const aRows = state.cuentas.map(c=>{ const s=saldoCuenta(c); return [c.id,c.nombre,c.banco,c.tipo,c.moneda,c.activa?"Sí":"No",c.saldoBase,c.fechaBase,s.saldo,s.enPrincipal]; });
-  const ws5 = XLSX.utils.aoa_to_sheet([["ID","Nombre","Banco","Tipo","Moneda","Activa para presupuesto","Saldo base","Fecha del saldo base","Saldo actual",`Saldo actual en ${state.cfg.moneda}`],...aRows]);
+  const aRows = state.cuentas.map(c=>{ const s=saldoCuenta(c); return [c.id,c.nombre,c.banco,c.tipo,c.moneda,c.activa?"Sí":"No",c.saldoBase,c.fechaBase,s.saldo,s.enPrincipal,c.diaCorte||"",c.diaPago||"",c.limite||""]; });
+  const ws5 = XLSX.utils.aoa_to_sheet([["ID","Nombre","Banco","Tipo","Moneda","Activa para presupuesto","Saldo base","Fecha del saldo base","Saldo actual",`Saldo actual en ${state.cfg.moneda}`,"Día de corte","Día de pago","Límite"],...aRows]);
   for(let R=1;R<=aRows.length;R++) [6,8,9].forEach(c=>{const x=ws5[XLSX.utils.encode_cell({r:R,c})]; if(x) x.z="#,##0.00";});
-  ws5["!cols"]=[{wch:14},{wch:24},{wch:20},{wch:14},{wch:8},{wch:12},{wch:15},{wch:20},{wch:15},{wch:18}];
+  ws5["!cols"]=[{wch:14},{wch:24},{wch:20},{wch:18},{wch:8},{wch:12},{wch:15},{wch:24},{wch:15},{wch:18},{wch:12},{wch:12},{wch:14}];
   XLSX.utils.book_append_sheet(wb, ws5, "Cuentas");
 
   // Transferencias
-  const tRows = [...state.transfers].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(t=>{ const [y,mo,d]=t.fecha.split("-").map(Number); return [t.id,new Date(y,mo-1,d),cuentaNombre(t.desde),cuentaNombre(t.hacia),t.monto,t.creado||""]; });
-  const ws6 = XLSX.utils.aoa_to_sheet([["ID","Fecha","Desde","Hacia","Monto (moneda de origen)","Registrado"],...tRows],{cellDates:true});
+  const tRows = [...state.transfers].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(t=>{ const [y,mo,d]=t.fecha.split("-").map(Number); return [t.id,new Date(y,mo-1,d),cuentaNombre(t.desde),cuentaNombre(t.hacia),t.monto,t.creado||"",t.moneda||"",t.descripcion||"",t.imp||""]; });
+  const ws6 = XLSX.utils.aoa_to_sheet([["ID","Fecha","Desde","Hacia","Monto (moneda de origen)","Registrado","Moneda","Descripción","Clave importación"],...tRows],{cellDates:true});
   for(let R=1;R<=tRows.length;R++){ const d=ws6[XLSX.utils.encode_cell({r:R,c:1})]; if(d) d.z="dd/mm/yyyy"; const x=ws6[XLSX.utils.encode_cell({r:R,c:4})]; if(x) x.z="#,##0.00"; }
-  ws6["!cols"]=[{wch:14},{wch:12},{wch:24},{wch:24},{wch:22},{wch:20}];
+  ws6["!cols"]=[{wch:14},{wch:12},{wch:24},{wch:24},{wch:22},{wch:24},{wch:8},{wch:34},{wch:18}];
   XLSX.utils.book_append_sheet(wb, ws6, "Transferencias");
+
+  // Metas de ahorro
+  const mRows=(state.metas||[]).map(m=>{ const i=metaInfo(m); return [m.id,m.nombre,m.objetivo,m.fecha||"",cuentaNombre(m.cuenta),m.cuenta?"":(m.ahorrado||0),i.actual,i.falta,i.aporte,m.creado||""]; });
+  const ws7 = XLSX.utils.aoa_to_sheet([["ID","Nombre","Objetivo","Fecha meta","Cuenta","Ahorrado (manual)","Avance actual","Falta","Aporte mensual sugerido","Registrado"],...mRows]);
+  for(let R=1;R<=mRows.length;R++) [2,5,6,7,8].forEach(c=>{const x=ws7[XLSX.utils.encode_cell({r:R,c})]; if(x&&typeof x.v==="number") x.z="#,##0.00";});
+  ws7["!cols"]=[{wch:14},{wch:28},{wch:15},{wch:11},{wch:22},{wch:16},{wch:15},{wch:15},{wch:20},{wch:24}];
+  XLSX.utils.book_append_sheet(wb, ws7, "Metas");
   return wb;
 }
 function workbookBlob(){
@@ -785,7 +852,8 @@ function parseWorkbook(buf){
     cuentas = XLSX.utils.sheet_to_json(wa,{defval:""}).filter(r=>String(r["Nombre"]).trim()).map(r=>({
       id:String(r["ID"]||uid()), nombre:String(r["Nombre"]).trim(), banco:String(r["Banco"]||""), tipo:String(r["Tipo"]||"Ahorros"),
       moneda:String(r["Moneda"]||"CRC").trim()||"CRC", activa:!/^n/i.test(String(r["Activa para presupuesto"]).trim()),
-      saldoBase:Number(r["Saldo base"])||0, fechaBase:String(r["Fecha del saldo base"]||stamp()) }));
+      saldoBase:Number(r["Saldo base"])||0, fechaBase:String(r["Fecha del saldo base"]||stamp()),
+      diaCorte:parseInt(r["Día de corte"])||0, diaPago:parseInt(r["Día de pago"])||0, limite:Number(r["Límite"])||0 }));
   }
   const idPorNombre = Object.fromEntries((cuentas||state.cuentas).map(c=>[c.nombre,c.id]));
   const toISO = f => f instanceof Date ? f.getFullYear()+"-"+String(f.getMonth()+1).padStart(2,"0")+"-"+String(f.getDate()).padStart(2,"0") : (typeof f==="string" && /^\d{4}-\d{2}-\d{2}/.test(f) ? f.slice(0,10) : null);
@@ -794,7 +862,8 @@ function parseWorkbook(buf){
   if(wt){
     transfers = XLSX.utils.sheet_to_json(wt,{defval:""}).map(r=>{ const fecha=toISO(r["Fecha"]); const monto=Number(r["Monto (moneda de origen)"]);
       if(!fecha||!(monto>0)) return null;
-      return { id:String(r["ID"]||uid()), fecha, desde:idPorNombre[String(r["Desde"])]||"", hacia:idPorNombre[String(r["Hacia"])]||"", monto, creado:String(r["Registrado"]||"") }; }).filter(Boolean);
+      return { id:String(r["ID"]||uid()), fecha, desde:idPorNombre[String(r["Desde"])]||"", hacia:idPorNombre[String(r["Hacia"])]||"", monto, creado:String(r["Registrado"]||""),
+        moneda:String(r["Moneda"]||""), descripcion:String(r["Descripción"]||""), imp:String(r["Clave importación"]||"") }; }).filter(Boolean);
   }
   const movs = rows.map(r=>{
     let f = r["Fecha"]; let iso;
@@ -811,10 +880,11 @@ function parseWorkbook(buf){
   const wc = wb.Sheets["Configuración"];
   if(wc){
     const cr = XLSX.utils.sheet_to_json(wc,{defval:""});
-    cfg = { moneda:"CRC", catGasto:[], catIngreso:[], metodos:[], ingresoEsperado:0, tc:{}, reglas:{}, importBancos:{}, esperadoMes:{} };
+    cfg = { moneda:"CRC", catGasto:[], catIngreso:[], metodos:[], ingresoEsperado:0, tc:{}, reglas:{}, importBancos:{}, esperadoMes:{}, pagoFijo:{} };
     cr.forEach(r=>{ const k=r["Clave"], v=String(r["Valor"]).trim();
-      if(k==="Regla de clasificación"){ cfg.reglas[v]={categoria:String(r["Presupuesto mensual"]||""), accion:String(r["Tipo de gasto"]||"Gasto")}; return; }
-      if(k==="Banco importación"){ cfg.importBancos[v]={metodo:String(r["Presupuesto mensual"]||""), cuentaNombre:String(r["Tipo de gasto"]||"")}; return; }
+      if(k==="Regla de clasificación"){ cfg.reglas[v]={categoria:String(r["Presupuesto mensual"]||""), accion:String(r["Tipo de gasto"]||"Gasto"), otraNombre:String(r["Extra"]||"")}; return; }
+      if(k==="Banco importación"){ cfg.importBancos[v]={metodo:String(r["Presupuesto mensual"]||""), cuentaNombre:String(r["Tipo de gasto"]||""), pagoNombre:String(r["Extra"]||"")}; return; }
+      if(k==="Pago fijo"){ cfg.pagoFijo[v]={metodo:String(r["Presupuesto mensual"]||""), cuentaNombre:String(r["Tipo de gasto"]||"")}; return; }
       if(String(k).startsWith("Tipo de cambio ")){ cfg.tc[String(k).slice(15).trim()] = Number(r["Valor"])||0; return; }
       if(k==="Ingreso esperado del mes"){ if(/^\d{4}-\d{2}$/.test(v)) cfg.esperadoMes[v]=Number(r["Presupuesto mensual"])||0; return; }
       if(k==="Día de corte"){ cfg.diaCorte=parseInt(r["Valor"])||0; return; }
@@ -830,8 +900,16 @@ function parseWorkbook(buf){
     normalizeCfg(cfg);
   }
   movs.forEach(m=>{ if(!m.periodo){ const c=cfg?cfg.diaCorte:state.cfg.diaCorte; const d=+m.fecha.slice(8,10); m.periodo = c && d>c ? addMonths(m.fecha.slice(0,7),1) : m.fecha.slice(0,7); } });
-  if(cfg) Object.values(cfg.importBancos).forEach(b=>{ b.cuenta = idPorNombre[b.cuentaNombre]||""; delete b.cuentaNombre; });
-  return {movs,cfg,cuentas,transfers};
+  if(cfg){
+    Object.values(cfg.importBancos).forEach(b=>{ b.cuenta = idPorNombre[b.cuentaNombre]||""; b.pagoDesde = idPorNombre[b.pagoNombre]||""; delete b.cuentaNombre; delete b.pagoNombre; });
+    Object.values(cfg.pagoFijo).forEach(b=>{ b.cuenta = idPorNombre[b.cuentaNombre]||""; delete b.cuentaNombre; });
+    Object.values(cfg.reglas).forEach(b=>{ if(b.otraNombre) b.otra = idPorNombre[b.otraNombre]||""; delete b.otraNombre; });
+  }
+  let metas = null;
+  const wm = wb.Sheets["Metas"];
+  if(wm) metas = XLSX.utils.sheet_to_json(wm,{defval:""}).filter(r=>String(r["Nombre"]).trim()).map(r=>({ id:String(r["ID"]||uid()), nombre:String(r["Nombre"]).trim(),
+    objetivo:Number(r["Objetivo"])||0, fecha:String(r["Fecha meta"]||"").trim(), cuenta:idPorNombre[String(r["Cuenta"]||"")]||"", ahorrado:Number(r["Ahorrado (manual)"])||0, creado:String(r["Registrado"]||"") }));
+  return {movs,cfg,cuentas,transfers,metas};
 }
 
 // Guarda handle en IndexedDB para reconectar la próxima vez
@@ -872,13 +950,13 @@ async function createNewExcel(){
   }catch(e){ if(e.name!=="AbortError") toast("No se pudo crear el archivo: "+e.message); }
 }
 async function loadFromBuffer(buf,name){
-  const {movs,cfg,cuentas,transfers} = parseWorkbook(buf);
+  const {movs,cfg,cuentas,transfers,metas} = parseWorkbook(buf);
   if(movs.length===0 && state.movs.length>0){
     toast(`${name} no tiene movimientos: se escribirán los datos actuales en él.`);
   }else{
     if(state.movs.length>0 && !confirm(`¿Reemplazar los ${state.movs.length} movimientos que tienes en la app por los ${movs.length} del archivo ${name}?`)) return false;
     state.movs = movs; if(cfg) state.cfg = cfg;
-    if(cuentas) state.cuentas = cuentas; if(transfers) state.transfers = transfers;
+    if(cuentas) state.cuentas = cuentas; if(transfers) state.transfers = transfers; if(metas) state.metas = metas;
   }
   saveLocal(); renderAll(); return true;
 }
@@ -902,13 +980,13 @@ async function reconnect(){
     const perm = await h.requestPermission({mode:"readwrite"});
     if(perm!=="granted"){ toast("Permiso denegado."); return; }
     const file = await h.getFile();
-    const {movs,cfg,cuentas,transfers} = parseWorkbook(await file.arrayBuffer());
+    const {movs,cfg,cuentas,transfers,metas} = parseWorkbook(await file.arrayBuffer());
     // el archivo es la fuente principal; si la app tiene movimientos que el archivo no, se agregan
     const ids = new Set(movs.map(m=>m.id));
     const extra = state.movs.filter(m=>!ids.has(m.id));
     state.movs = [...movs, ...extra]; if(cfg) state.cfg = cfg;
     const mergeById = (fromFile, local) => { if(!fromFile) return local; const ids=new Set(fromFile.map(x=>x.id)); return [...fromFile, ...local.filter(x=>!ids.has(x.id))]; };
-    state.cuentas = mergeById(cuentas, state.cuentas); state.transfers = mergeById(transfers, state.transfers);
+    state.cuentas = mergeById(cuentas, state.cuentas); state.transfers = mergeById(transfers, state.transfers); state.metas = mergeById(metas, state.metas||[]);
     fileHandle = h; $("reconnectBanner").classList.remove("show");
     saveLocal(); renderAll(); await writeExcel();
     toast(`Reconectado a ${h.name}` + (extra.length?` (+${extra.length} movimientos nuevos guardados)`:""));
@@ -929,7 +1007,7 @@ function setDirty(v){ try{ v ? localStorage.setItem(LS_DIRTY,"1") : localStorage
 function isDirty(){ try{ return localStorage.getItem(LS_DIRTY)==="1"; }catch(e){ return false; } }
 // Comparación canónica (ignora vacíos y orden de llaves) para la unión de cambios
 function canon(o){ if(!o) return ""; return JSON.stringify(Object.keys(o).sort().filter(k=>o[k]!==undefined && o[k]!==null && o[k]!=="").map(k=>[k,o[k]])); }
-function snapshot(){ return { movs:state.movs.map(canon), cuentas:state.cuentas.map(canon), transfers:state.transfers.map(canon), cfg:JSON.stringify(state.cfg) }; }
+function snapshot(){ return { movs:state.movs.map(canon), cuentas:state.cuentas.map(canon), transfers:state.transfers.map(canon), metas:(state.metas||[]).map(canon), cfg:JSON.stringify(state.cfg) }; }
 function setBase(){ try{ localStorage.setItem(LS_BASE, JSON.stringify(snapshot())); }catch(e){} }
 function getBase(){ try{ return JSON.parse(localStorage.getItem(LS_BASE)); }catch(e){ return null; } }
 // Unión de 3 vías por id: base (última sincronización) + local + remoto. Gana lo que cambió; si cambió en ambos, gana local.
@@ -950,6 +1028,7 @@ function merge3(remote){
   state.movs = mergeColl(base.movs, state.movs, remote.movs||[]);
   state.cuentas = mergeColl(base.cuentas, state.cuentas, remote.cuentas||[]);
   state.transfers = mergeColl(base.transfers, state.transfers, remote.transfers||[]);
+  state.metas = mergeColl(base.metas||[], state.metas||[], remote.metas||[]);
   if(remote.cfg) state.cfg = (base.cfg && JSON.stringify(state.cfg)!==base.cfg) ? state.cfg : remote.cfg;
   normalizeCfg(state.cfg); state.movs.forEach(m=>{ if(!m.periodo) m.periodo=periodoDe(m.fecha); });
 }
@@ -1056,11 +1135,11 @@ async function odCreateFrom(kind, buf, name){
   try{
     if(kind==="excel"){
       const p = parseWorkbook(buf);
-      state.movs=p.movs; if(p.cfg) state.cfg=p.cfg; state.cuentas=p.cuentas||[]; state.transfers=p.transfers||[];
+      state.movs=p.movs; if(p.cfg) state.cfg=p.cfg; state.cuentas=p.cuentas||[]; state.transfers=p.transfers||[]; state.metas=p.metas||[];
       normalizeCfg(state.cfg);
     }else if(kind==="blank"){
       if(state.movs.length && !confirm("¿Empezar en blanco? Los datos de este navegador se reemplazan.")) return;
-      state = { movs:[], cuentas:[], transfers:[], cfg: structuredClone(DEFAULTS) };
+      state = { movs:[], cuentas:[], transfers:[], metas:[], cfg: structuredClone(DEFAULTS) };
     }
     saveLocal(); renderAll();
     od.item=null;
@@ -1077,7 +1156,7 @@ async function odReplaceWith(buf, name){
   if(!confirm(`¿Reemplazar todo lo que hay en el Excel de OneDrive con ${name}?`)) return;
   try{
     const p = parseWorkbook(buf);
-    state.movs=p.movs; if(p.cfg) state.cfg=p.cfg; state.cuentas=p.cuentas||[]; state.transfers=p.transfers||[];
+    state.movs=p.movs; if(p.cfg) state.cfg=p.cfg; state.cuentas=p.cuentas||[]; state.transfers=p.transfers||[]; state.metas=p.metas||[];
     normalizeCfg(state.cfg); saveLocal(); renderAll();
     const r = await odPut("replace");
     if(!r.ok) throw await httpErr(r);
@@ -1141,6 +1220,7 @@ function resetForm(){
   $("formTitle").textContent="Nuevo movimiento"; $("btnSubmit").textContent="Agregar"; $("btnCancel").style.display="none";
   fillSelect($("fMetodo"), state.cfg.metodos, $("fMetodo").value || state.cfg.metodos[0]);
   fillCuentaSelect(lastCuenta);
+  $("fPeriodo").value=periodoAuto(); periodoHint();
   setTipo(tipoActual);
 }
 function fillCuentaSelect(value){
@@ -1180,12 +1260,14 @@ $("movForm").addEventListener("submit",e=>{
 });
 $("btnCancel").onclick=resetForm;
 function periodoHint(){
-  const f=$("fFecha").value, c=state.cfg.diaCorte; if(!f){ $("fPeriodoHint").textContent=""; return; }
+  const f=$("fFecha").value, c=corteDeCuenta($("fCuenta").value) || state.cfg.diaCorte; if(!f){ $("fPeriodoHint").textContent=""; return; }
   const d=+f.slice(8,10);
   $("fPeriodoHint").innerHTML = !c ? "" : (d===c||d===c+1) ? `<span style="color:var(--warning);font-weight:600">Fecha cerca del corte (día ${c}): revisa a qué mes pertenece.</span>` : (periodoManual ? "Mes de presupuesto elegido a mano." : `Asignado por el corte del día ${c}.`);
 }
-$("fFecha").addEventListener("change",()=>{ if(!periodoManual) $("fPeriodo").value=periodoDe($("fFecha").value); periodoHint(); });
-$("fPeriodo").addEventListener("change",()=>{ periodoManual = $("fPeriodo").value!==periodoDe($("fFecha").value); periodoHint(); });
+function periodoAuto(){ return periodoDe($("fFecha").value, corteDeCuenta($("fCuenta").value)); }
+$("fFecha").addEventListener("change",()=>{ if(!periodoManual) $("fPeriodo").value=periodoAuto(); periodoHint(); });
+$("fCuenta").addEventListener("change",()=>{ if(!periodoManual) $("fPeriodo").value=periodoAuto(); periodoHint(); });
+$("fPeriodo").addEventListener("change",()=>{ periodoManual = $("fPeriodo").value!==periodoAuto(); periodoHint(); });
 document.querySelectorAll("#tipoSeg button").forEach(b=>b.onclick=()=>setTipo(b.dataset.tipo));
 
 // ---------- Gráficos ----------
@@ -1294,9 +1376,11 @@ function budgetItem(c,p,g,tipo){
     color = r>1?"var(--critical)": r>=.8?"var(--warning)":"var(--good)";
     right = g<=p?"Disponible "+fmt(p-g):"Exceso "+fmt(g-p);
   }
+  const idx = state.cfg.catGasto.findIndex(x=>x[0]===c);
+  const btn = tipo==="Fijo" && g<p && idx>-1 ? `<button class="small" style="margin-top:6px" onclick="registrarPago(${idx})">Registrar pago</button>` : "";
   return `<div class="budget"><div class="top"><span>${esc(c)}</span><span class="status ${st[0]}">${st[1]}</span></div>
     <div class="bar"><div style="width:${w}%;background:${color}"></div></div>
-    <div class="meta"><span>${fmt(g)} de ${fmt(p)} (${Math.round(r*100)}%)</span><span>${right}</span></div></div>`;
+    <div class="meta"><span>${fmt(g)} de ${fmt(p)} (${Math.round(r*100)}%)</span><span>${right}</span></div>${btn}</div>`;
 }
 function renderProjection(k){
   const P = projection(k);
@@ -1326,9 +1410,11 @@ function renderProjection(k){
   if(P.fijosSinMonto.length) extra += `<br><span class="hint">Fijos sin monto definido (no se cuentan como pendientes): ${P.fijosSinMonto.map(esc).join(", ")}.</span>`;
   if(C && P.ingresoSinCuenta) extra += `<br><span class="hint" style="color:var(--warning)">Tienes ${fmt(P.ingresoSinCuenta)} de ingresos de este mes registrados sin cuenta activa; se cuentan como “por recibir”. Si ese dinero ya está en el banco, edítalos y asígnales la cuenta para no contarlo dos veces.</span>`;
   if(C && P.sinTC.length) extra += `<br><span class="hint" style="color:var(--critical)">Falta el tipo de cambio de ${P.sinTC.join(", ")} (pestaña Cuentas); esas cuentas se suman sin convertir.</span>`;
+  const apM = P.esMesActual ? aporteMetasMes() : 0;
+  if(apM>0 && disponible>=0) extra += disponible>=apM ? `<br>Te alcanza para apartar lo sugerido a tus metas de ahorro (${fmt(apM)}) y aún quedarían ${fmt(disponible-apM)}.` : `<br><span style="color:var(--warning)">Para tus metas de ahorro deberías apartar ${fmt(apM)} este mes, pero al cierre solo sobrarían ${fmt(disponible)}.</span>`;
   // Nota del modo
   let modo;
-  if(C) modo = `<div class="hint" style="margin:-6px 0 14px">Se calcula con el saldo de hoy en ${P.nActivas>1?`tus ${P.nActivas} cuentas activas`:"tu cuenta activa"} más el ingreso que falta recibir. Lo que ya pagaste desde esas cuentas ya está descontado en el saldo; las compras con tarjeta de crédito del mes se restan aparte porque todavía no salen del banco.`+
+  if(C) modo = `<div class="hint" style="margin:-6px 0 14px">Se calcula con el saldo de hoy en ${P.nActivas>1?`tus ${P.nActivas} cuentas activas`:"tu cuenta activa"} más el ingreso que falta recibir. Lo que ya pagaste desde esas cuentas ya está descontado en el saldo; lo de tarjetas se resta aparte porque todavía no sale del banco${P.deudaTarjetas?" (deuda actual de tus tarjetas registradas)":" (compras con tarjeta de crédito del mes)"}.`+
       (P.ingreso?` Solo con el ingreso del mes (sin saldos) quedarían <b class="${P.disponible<0?"amt-g":""}">${fmt(P.disponible)}</b>.`:"")+`</div>`;
   else if(!state.cuentas.filter(c=>c.activa).length) modo = `<div class="hint" style="margin:-6px 0 14px">Se calcula solo con el ingreso del mes. Agrega tus cuentas en la pestaña <b>Cuentas</b> (marcadas como activas) para incluir el dinero que ya tienes en el banco.</div>`;
   else modo = `<div class="hint" style="margin:-6px 0 14px">Los saldos de cuentas son de hoy, así que solo se incluyen en el mes de presupuesto actual (${ymLabel(periodoDe(todayISO()))}). Para ${ymLabel(k)} se usa solo el ingreso del mes.</div>`;
@@ -1355,7 +1441,7 @@ function renderProjection(k){
     `<span><i class="hatch"></i>Fijos pendientes</span><span><i class="hatch2"></i>Variables pendientes</span><span><i style="background:var(--text-primary);width:2px"></i>${baseLbl}</span></div>`;
   const kpis = C ? `
       <div><div class="label">Dinero disponible</div><div class="value amt-i">${fmt(P.fondos)}</div><div class="note">Cuentas activas ${fmt(P.cuentasAct)} + por recibir ${fmt(P.ingresoPorRecibir)}<br>Ingreso del mes ${fmt(P.ingresoMes)}${P.ingresoEnCuentas?` − ya en cuentas ${fmt(P.ingresoEnCuentas)}`:""}${!P.esp?' · <span style="color:var(--warning)">sin ingreso esperado definido</span>':""}</div></div>
-      <div><div class="label">Tarjeta por pagar</div><div class="value">${fmt(P.tarjetaPorPagar)}</div><div class="note">Compras con tarjeta de crédito del mes</div></div>
+      <div><div class="label">Tarjeta por pagar</div><div class="value">${fmt(P.tarjetaPorPagar)}</div><div class="note">${P.deudaTarjetas?`Deuda actual de tus tarjetas${P.tarjetaSinCuenta?` + ${fmt(P.tarjetaSinCuenta)} sin tarjeta asignada`:""}`:"Compras con tarjeta de crédito del mes"}</div></div>
       <div><div class="label">Pendiente por aplicar</div><div class="value">${fmt(P.pendiente)}</div><div class="note">Fijos ${fmt(P.fijoPend)} · Variables ${fmt(P.varPend)} (estimado)</div></div>
       <div><div class="label">${disponible<0?"Faltante al cierre":"Sobrante al cierre"}</div><div class="value ${disponible<0?"amt-g":"amt-i"}">${fmt(disponible)}</div><div class="note">Disponible − tarjeta − pendientes</div></div>`
     : `
@@ -1379,6 +1465,7 @@ function renderBudgets(k){
   const tv = {g:sum(vars.map(([c])=>P.by[c]||0)), p:sum(vars.map(c=>c[1]))};
   if(!fijos.length && !vars.length){ $("budgetList").innerHTML='<div class="empty">Aún no has definido presupuestos. Ve a “Categorías y ajustes”, marca cada categoría como fija o variable y escribe un monto mensual en las que quieras controlar.</div>'; }
   else $("budgetList").innerHTML = group("Gastos fijos",fijos,"Fijo",tf) + group("Gastos variables",vars,"Variable",tv);
+  renderCuotas(k); renderMetas();
   const meses=[...new Set([...state.movs.map(per), periodoDe(todayISO()), ...Object.keys(state.cfg.esperadoMes||{})])].sort().reverse();
   const def = Number(state.cfg.ingresoEsperado)||0;
   $("histTable").innerHTML = `<table><thead><tr><th>Mes</th><th class="num">Ingreso esperado</th><th class="num">Real / bancos</th><th class="num">Gastos</th><th class="num">Balance</th><th class="num">Ahorro</th></tr></thead><tbody>`+
@@ -1392,7 +1479,7 @@ function renderBudgets(k){
         bal = P.fondos - P.tarjetaPorPagar; baseAh = P.fondos;
         realHtml = `<span class="amt-i">${fmt(P.cuentasAct)}</span><div class="hint">en bancos hoy</div>`;
         balNota = `<div class="hint" style="font-weight:400">${P.ingresoPorRecibir!==e?`por recibir + bancos − gastos`:"esperado + bancos − gastos"}</div>`+
-          (pagadoDesdeBanco>0?`<div class="hint" style="font-weight:400">${fmtShort(pagadoDesdeBanco)} ya salió del banco</div>`:"")+
+          (pagadoDesdeBanco>0 && !P.deudaTarjetas?`<div class="hint" style="font-weight:400">${fmtShort(pagadoDesdeBanco)} ya salió del banco</div>`:"")+
           `<div class="hint" style="font-weight:400;white-space:nowrap">cierre: <span class="${P.saldoCierre<0?"amt-g":""}">${fmt(P.saldoCierre)}</span></div>`;
       }else{
         const ic=ingresoConsiderado(m,t.ing); bal=ic-t.gas; baseAh=ic;
@@ -1429,7 +1516,7 @@ function renderKpis(k){
     $("kIngL").textContent="Dinero del mes";
     $("kIng").textContent=fmt(r.base);
     $("kIngD").innerHTML=`${r.porRecibir!==r.esperado?"Por recibir":"Esperado"} ${fmt(r.porRecibir)} + bancos ${fmt(r.bancos)}`+(r.real?`<br>Ingreso registrado: ${fmt(r.real)}`:"");
-    $("kGasD").innerHTML = pct(r.gas,p.gas) + (r.tarjeta?`<br>Con tarjeta (por pagar): ${fmt(r.tarjeta)}`:"") + (r.pagadoBanco>0?`<br>Ya salió del banco: ${fmt(r.pagadoBanco)}`:"");
+    $("kGasD").innerHTML = pct(r.gas,p.gas) + (r.tarjeta?`<br>Tarjetas por pagar: ${fmt(r.tarjeta)}`:"") + (r.pagadoBanco>0 && !state.cuentas.some(isCard)?`<br>Ya salió del banco: ${fmt(r.pagadoBanco)}`:"");
     $("kBalD").innerHTML = `Dinero del mes − gastos por pagar<br>Al cierre (con pendientes): <b class="${r.cierre<0?"amt-g":""}">${fmt(r.cierre)}</b>`;
     $("kAhoD").textContent = "Balance ÷ dinero del mes";
   }else{
@@ -1488,16 +1575,17 @@ function renderCuentas(){
   $("accTotals").innerHTML = `
     <div class="card"><div class="label">Saldo en cuentas activas</div><div class="value amt-i">${fmt(tot.act)}</div><div class="note hint">Se usa en la proyección del presupuesto</div></div>
     <div class="card"><div class="label">Saldo en cuentas inactivas</div><div class="value">${fmt(tot.inact)}</div><div class="note hint">No se toma en cuenta (ahorro, reservas…)</div></div>
-    <div class="card"><div class="label">Total en todas las cuentas</div><div class="value">${fmt(tot.total)}</div><div class="note hint">${state.cuentas.length} cuenta${state.cuentas.length===1?"":"s"}${tot.sinTC.length?` · <span style="color:var(--critical)">falta tipo de cambio ${tot.sinTC.join(", ")}</span>`:""}</div></div>`;
+    <div class="card"><div class="label">Total en todas las cuentas</div><div class="value">${fmt(tot.total)}</div><div class="note hint">${state.cuentas.filter(c=>!isCard(c)).length} cuenta(s)${tot.sinTC.length?` · <span style="color:var(--critical)">falta tipo de cambio ${tot.sinTC.join(", ")}</span>`:""}</div></div>
+    <div class="card"><div class="label">Deuda en tarjetas</div><div class="value ${tot.deudaTot>0?"amt-g":""}">${fmt(tot.deudaTot)}</div><div class="note hint">${state.cuentas.filter(isCard).length ? `En el presupuesto: ${fmt(tot.deudaAct)}` : "Agrega tus tarjetas con tipo “Tarjeta de crédito”"}</div></div>`;
   if(!state.cuentas.length) $("accTable").innerHTML = '<div class="empty">Todavía no tienes cuentas. Agrega la primera con el formulario.</div>';
-  else $("accTable").innerHTML = `<table class="acc-table"><thead><tr><th>Activa</th><th>Cuenta</th><th>Tipo</th><th class="num">Saldo actual</th><th class="num">En ${main}</th><th></th></tr></thead><tbody>`+
+  else $("accTable").innerHTML = `<table class="acc-table"><thead><tr><th>Activa</th><th>Cuenta</th><th>Tipo</th><th class="num">Saldo / deuda</th><th class="num">En ${main}</th><th></th></tr></thead><tbody>`+
     state.cuentas.map(c=>{ const s=saldoCuenta(c);
       return `<tr class="${c.activa?"":"acc-inactive"}"><td style="opacity:1"><input type="checkbox" ${c.activa?"checked":""} onchange="toggleCuenta('${c.id}',this.checked)" title="Activa para el presupuesto"></td>
         <td><b>${esc(c.nombre)}</b><div class="hint">${esc(c.banco)}${c.banco?" · ":""}saldo base ${fmtC(c.saldoBase,c.moneda)} del ${c.fechaBase.slice(0,10).split("-").reverse().join("/")}${s.nMov?` · ${s.nMov} mov. después`:""}</div></td>
         <td>${esc(c.tipo)}</td>
-        <td class="num ${s.saldo<0?"amt-g":""}" style="font-weight:600">${fmtC(s.saldo,c.moneda)}</td>
-        <td class="num">${c.moneda===main?"—":(s.sinTC?'<span class="amt-g">sin tipo de cambio</span>':fmt(s.enPrincipal))}</td>
-        <td style="white-space:nowrap"><button class="small" onclick="ajustarSaldo('${c.id}')">Ajustar saldo</button> <button class="small" onclick="editarCuenta('${c.id}')">Editar</button> <button class="small danger" onclick="borrarCuenta('${c.id}')">Eliminar</button></td></tr>`; }).join("")+`</tbody></table>`;
+        ${isCard(c) ? tarjetaCeldas(c,s) : `<td class="num ${s.saldo<0?"amt-g":""}" style="font-weight:600">${fmtC(s.saldo,c.moneda)}</td>
+        <td class="num">${c.moneda===main?"—":(s.sinTC?'<span class="amt-g">sin tipo de cambio</span>':fmt(s.enPrincipal))}</td>`}
+        <td style="white-space:nowrap">${isCard(c)?`<button class="small primary" onclick="pagarTarjeta('${c.id}')">Pagar</button> `:""}<button class="small" onclick="ajustarSaldo('${c.id}')">${isCard(c)?"Ajustar deuda":"Ajustar saldo"}</button> <button class="small" onclick="editarCuenta('${c.id}')">Editar</button> <button class="small danger" onclick="borrarCuenta('${c.id}')">Eliminar</button></td></tr>`; }).join("")+`</tbody></table>`;
   // selects de transferencia
   const opts = state.cuentas.map(c=>`<option value="${c.id}">${esc(c.nombre)} (${c.moneda})</option>`).join("");
   const d=$("tDesde").value, h=$("tHacia").value;
@@ -1506,7 +1594,7 @@ function renderCuentas(){
   if(!$("tFecha").value) $("tFecha").value=todayISO();
   const trs=[...state.transfers].sort((a,b)=>b.fecha.localeCompare(a.fecha)||(b.creado||"").localeCompare(a.creado||""));
   $("trfTable").innerHTML = trs.length ? `<table><thead><tr><th>Fecha</th><th>Desde</th><th>Hacia</th><th class="num">Monto</th><th></th></tr></thead><tbody>`+
-    trs.map(t=>{ const o=cuentaById(t.desde); return `<tr><td>${t.fecha.split("-").reverse().join("/")}</td><td>${esc(cuentaNombre(t.desde))}</td><td>${esc(cuentaNombre(t.hacia))}</td><td class="num">${fmtC(t.monto,o?o.moneda:main)}</td><td><button class="small danger" onclick="borrarTrf('${t.id}')">Eliminar</button></td></tr>`; }).join("")+`</tbody></table>`
+    trs.map(t=>{ const o=cuentaById(t.desde); return `<tr><td>${t.fecha.split("-").reverse().join("/")}</td><td>${esc(cuentaNombre(t.desde)||"—")}${t.descripcion?`<div class="hint">${esc(t.descripcion)}</div>`:""}</td><td>${esc(cuentaNombre(t.hacia)||"—")}</td><td class="num">${fmtC(t.monto,t.moneda||(o?o.moneda:main))}</td><td><button class="small danger" onclick="borrarTrf('${t.id}')">Eliminar</button></td></tr>`; }).join("")+`</tbody></table>`
     : '<div class="empty">Sin transferencias</div>';
   // tipo de cambio: solo monedas en uso distintas a la principal
   const extranjeras = [...new Set(state.cuentas.map(c=>c.moneda).filter(m=>m!==main))];
@@ -1515,27 +1603,48 @@ function renderCuentas(){
   document.querySelectorAll(".tcin").forEach(i=>i.onchange=()=>{ state.cfg.tc[i.dataset.m]=Math.max(0,parseFloat(i.value)||0); persist(); });
   const mon=$("aMoneda").value; $("aMoneda").innerHTML = Object.entries(MONEDAS).map(([k,v])=>`<option value="${k}">${v}</option>`).join(""); $("aMoneda").value = mon || main;
 }
-function resetAccForm(){ editCuenta=null; $("accForm").reset(); $("aMoneda").value=state.cfg.moneda; $("aActiva").checked=true; $("aSaldo").disabled=false;
+function tipoCuentaUI(){ const t=$("aTipo").value===TARJETA; $("aTarjeta").style.display=t?"":"none";
+  $("aSaldoLbl").textContent = t ? "Deuda actual (lo que debes hoy)" : "Saldo actual";
+  $("aActivaLbl").textContent = t ? "Incluir su deuda en el presupuesto" : "Activa para el presupuesto"; }
+$("aTipo").addEventListener("change",tipoCuentaUI);
+function tarjetaCeldas(c,s){
+  const deuda=-s.saldo, pc=proximoDia(c.diaCorte), pp=proximoDia(c.diaPago);
+  const info=[c.diaCorte?`corte día ${c.diaCorte}${pc?` (${fmtCorto(isoDe(pc))})`:""}`:"", c.diaPago?`pago día ${c.diaPago}${pp?` (${fmtCorto(isoDe(pp))}, en ${diasHasta(pp)} d)`:""}`:""].filter(Boolean).join(" · ");
+  const lim = c.limite ? `<div class="hint">Disponible ${fmtC(c.limite-deuda,c.moneda)} de ${fmtC(c.limite,c.moneda)} (${Math.round(deuda/c.limite*100)}% usado)</div>` : "";
+  return `<td class="num" style="font-weight:600"><span class="${deuda>0?"amt-g":"amt-i"}">${deuda>0?"Debe ":"A favor "}${fmtC(Math.abs(deuda),c.moneda)}</span>${info?`<div class="hint" style="font-weight:400">${info}</div>`:""}${lim}</td>
+    <td class="num">${c.moneda===state.cfg.moneda?"—":(s.sinTC?'<span class="amt-g">sin tipo de cambio</span>':fmt(-s.enPrincipal))}</td>`;
+}
+function resetAccForm(){ editCuenta=null; $("accForm").reset(); $("aMoneda").value=state.cfg.moneda; $("aActiva").checked=true; $("aSaldo").disabled=false; tipoCuentaUI();
   $("accFormTitle").textContent="Nueva cuenta"; $("aSubmit").textContent="Agregar cuenta"; $("aCancel").style.display="none"; }
 $("accForm").addEventListener("submit",e=>{
   e.preventDefault();
   const nombre=$("aNombre").value.trim(); if(!nombre) return;
   if(state.cuentas.some(c=>c.nombre.toLowerCase()===nombre.toLowerCase() && c.id!==editCuenta)){ toast("Ya existe una cuenta con ese nombre"); return; }
   const data={ nombre, banco:$("aBanco").value.trim(), tipo:$("aTipo").value, moneda:$("aMoneda").value, activa:$("aActiva").checked };
-  if(editCuenta){ Object.assign(cuentaById(editCuenta), data); toast("Cuenta actualizada"); }
-  else { const saldo=parseFloat($("aSaldo").value); if(!isFinite(saldo)){ toast("Escribe el saldo actual"); return; }
-    state.cuentas.push({ id:uid(), ...data, saldoBase:Math.round(saldo*100)/100, fechaBase:stamp() }); toast(`Cuenta ${nombre} agregada`); }
+  if(data.tipo===TARJETA){ data.diaCorte=Math.max(0,Math.min(31,parseInt($("aCorte").value)||0)); data.diaPago=Math.max(0,Math.min(31,parseInt($("aPago").value)||0)); data.limite=Math.max(0,parseFloat($("aLimite").value)||0); }
+  else { data.diaCorte=0; data.diaPago=0; data.limite=0; }
+  if(editCuenta){ const c=cuentaById(editCuenta); const eraTarjeta=isCard(c);
+    if(eraTarjeta!==(data.tipo===TARJETA)) c.saldoBase = -c.saldoBase;   // cambia la convención de signo
+    Object.assign(c, data); toast("Cuenta actualizada"); }
+  else { const saldo=parseFloat($("aSaldo").value); if(!isFinite(saldo)){ toast(data.tipo===TARJETA?"Escribe la deuda actual (0 si no debes nada)":"Escribe el saldo actual"); return; }
+    const base = data.tipo===TARJETA ? -Math.abs(saldo) : saldo;
+    state.cuentas.push({ id:uid(), ...data, saldoBase:Math.round(base*100)/100, fechaBase:stamp() }); toast(`${data.tipo===TARJETA?"Tarjeta":"Cuenta"} ${nombre} agregada`); }
   resetAccForm(); persist();
 });
 $("aCancel").onclick=resetAccForm;
 window.editarCuenta=id=>{ const c=cuentaById(id); editCuenta=id; $("aNombre").value=c.nombre; $("aBanco").value=c.banco; $("aTipo").value=c.tipo; $("aMoneda").value=c.moneda; $("aActiva").checked=c.activa;
-  $("aSaldo").value=saldoCuenta(c).saldo; $("aSaldo").disabled=true;
+  $("aCorte").value=c.diaCorte||""; $("aPago").value=c.diaPago||""; $("aLimite").value=c.limite||""; tipoCuentaUI();
+  $("aSaldo").value= isCard(c) ? -saldoCuenta(c).saldo : saldoCuenta(c).saldo; $("aSaldo").disabled=true;
   $("accFormTitle").textContent="Editar cuenta"; $("aSubmit").textContent="Guardar cambios"; $("aCancel").style.display=""; $("aNombre").focus(); };
 window.toggleCuenta=(id,v)=>{ cuentaById(id).activa=v; persist(); toast(v?"Cuenta activa para el presupuesto":"Cuenta excluida del presupuesto"); };
-window.ajustarSaldo=id=>{ const c=cuentaById(id), s=saldoCuenta(c);
-  const v=prompt(`Saldo real de "${c.nombre}" hoy (${c.moneda}).\nSaldo calculado por la app: ${fmtC(s.saldo,c.moneda)}`, s.saldo);
+window.ajustarSaldo=id=>{ const c=cuentaById(id), s=saldoCuenta(c), card=isCard(c), actual = card ? -s.saldo : s.saldo;
+  const v=prompt(card ? `Deuda real de la tarjeta "${c.nombre}" hoy (${c.moneda}).\nDeuda calculada por la app: ${fmtC(actual,c.moneda)}` : `Saldo real de "${c.nombre}" hoy (${c.moneda}).\nSaldo calculado por la app: ${fmtC(actual,c.moneda)}`, actual);
   if(v===null) return; const n=parseFloat(String(v).replace(/[^\d.-]/g,"")); if(!isFinite(n)){ toast("Monto no válido"); return; }
-  c.saldoBase=Math.round(n*100)/100; c.fechaBase=stamp(); persist(); toast(`Saldo ajustado (diferencia ${fmtC(n-s.saldo,c.moneda)})`); };
+  c.saldoBase=Math.round((card?-Math.abs(n):n)*100)/100; c.fechaBase=stamp(); persist(); toast(`${card?"Deuda":"Saldo"} ajustado (diferencia ${fmtC(n-actual,c.moneda)})`); };
+window.pagarTarjeta=id=>{ const c=cuentaById(id); showTab("cuentas");
+  $("tHacia").value=id; const banco=state.cuentas.find(x=>!isCard(x)&&x.activa)||state.cuentas.find(x=>!isCard(x)); if(banco) $("tDesde").value=banco.id;
+  $("tMonto").value = Math.max(0,-saldoCuenta(c).saldo) || ""; $("tFecha").value=todayISO();
+  $("trfForm").scrollIntoView({behavior:"smooth",block:"center"}); $("tMonto").focus(); toast("Revisa el monto y la cuenta de origen, y presiona Transferir"); };
 window.borrarCuenta=id=>{ const c=cuentaById(id); const n=state.movs.filter(m=>m.cuenta===id).length;
   if(!confirm(`¿Eliminar la cuenta "${c.nombre}"?`+(n?`\n${n} movimientos quedarán marcados como "(cuenta eliminada)"; no se borran.`:""))) return;
   state.cuentas=state.cuentas.filter(x=>x.id!==id); if(editCuenta===id) resetAccForm(); persist(); };
@@ -1548,7 +1657,7 @@ $("trfForm").addEventListener("submit",e=>{
   if(!(monto>0)){ toast("Monto no válido"); return; }
   const o=cuentaById(desde), dd=cuentaById(hacia);
   if(o.moneda!==dd.moneda && (!rate(o.moneda)||!rate(dd.moneda))){ toast("Define el tipo de cambio para transferir entre monedas distintas"); return; }
-  state.transfers.push({ id:uid(), fecha:$("tFecha").value, desde, hacia, monto, creado:stamp() });
+  state.transfers.push({ id:uid(), fecha:$("tFecha").value, desde, hacia, monto, moneda:o.moneda, creado:stamp() });
   $("tMonto").value=""; persist(); toast(`Transferidos ${fmtC(monto,o.moneda)} de ${o.nombre} a ${dd.nombre}`);
 });
 
@@ -1634,7 +1743,8 @@ function parseSheet(rows, banco){
 }
 // Sugerencias: primero lo que el usuario ya clasificó antes, luego palabras clave comunes en Costa Rica
 const KW = [
-  [/PAGO RECIBIDO|PAGO SINPE|PAGO CONTADO|SU PAGO|PAGO TARJETA|ABONO A TARJETA/, "omitir"],
+  [/PAGO RECIBIDO|PAGO SINPE|PAGO CONTADO|SU PAGO|PAGO TARJETA|ABONO A TARJETA/, "pago"],
+  [/RETIRO|CAJERO|\bATM\b|ADELANTO DE EFECTIVO/, "retiro"],
   [/UBER EATS|RAPPI|PEDIDOS YA|DIDI FOOD|RESTAUR|SODA |PIZZ|MC ?DONALD|BURGER|KFC|STARBUCKS|CAFE|TACO BELL|SUBWAY|POPS/, "Restaurantes"],
   [/SUPER|AUTOMERCADO|WALMART|MAXI ?PALI|PALI |MAS X MENOS|MASXMENOS|PRICESMART|PEQUENO MUNDO|FRESH MARKET|MEGASUPER|PERIMERCADO|CARNICERIA|VERDULERIA|FERIA/, "Alimentaci"],
   [/COMPASS|GLOBAL ?VIA|RUTA \d|PEAJE|UBER(?! EATS)|DIDI|GASOLIN|SERVICENTRO|DELTA|PUMA|TOTAL ENERG|PARQUEO|PARQUIM|PARKING|INCOFER|BUS /, "Transporte"],
@@ -1647,13 +1757,23 @@ const KW = [
   [/\bEPA\b|CONSTRUPLAZA|EL LAGAR|COLONO|IKEA|PEQUENO MUNDO/, "Hogar"],
 ];
 function catPorPalabra(fragment){ return state.cfg.catGasto.map(c=>c[0]).find(c=>sinAcentos(c).toUpperCase().includes(sinAcentos(fragment).toUpperCase())) || ""; }
-function sugerir(row){
+function cuentaEfectivo(){ return state.cuentas.find(c=>c.tipo==="Efectivo"); }
+function sugerir(row, banco){
   const key=normDesc(row.desc), reglas=state.cfg.reglas||{};
-  if(reglas[key]) return {...reglas[key], fuente:"aprendida"};
+  if(reglas[key]){ const r=reglas[key]; if(r.accion!=="Transferencia" || cuentaById(r.otra)) return {...r, fuente:"aprendida"}; }
   const full=normFull(row.desc);
+  const bc = banco && cuentaById(banco.cuenta);
   for(const [re,frag] of KW){
     if(!re.test(full)) continue;
-    if(frag==="omitir") return {accion:"Omitir", categoria:"", fuente:"pago"};
+    if(frag==="pago"){
+      // pago a la tarjeta: si el banco del archivo es una tarjeta registrada, es una transferencia desde tu cuenta bancaria
+      if(isCard(bc) && row.credito) return {accion:"Transferencia", categoria:"", otra: banco.pagoDesde && cuentaById(banco.pagoDesde) ? banco.pagoDesde : "", fuente:"pago"};
+      return {accion:"Omitir", categoria:"", fuente:"pago"};
+    }
+    if(frag==="retiro" && !row.credito){
+      const ef = cuentaEfectivo();
+      return ef ? {accion:"Transferencia", categoria:"", otra:ef.id, fuente:"retiro"} : {accion:"Omitir", categoria:"", fuente:"retiroSinEf"};
+    }
     if(row.credito) break;
     const c=catPorPalabra(frag); if(c) return {accion:"Gasto", categoria:c, fuente:"sugerida"};
   }
@@ -1672,27 +1792,32 @@ async function leerArchivoBanco(file){
     if(!parsed.length) return;
     const nombre = parsed[0].banco;
     const prev = (state.cfg.importBancos||{})[nombre] || {};
-    bancos.push({ nombre, n:parsed.length, metodo: prev.metodo || (state.cfg.metodos.find(m=>/cr[eé]dito/i.test(m))||state.cfg.metodos[0]), cuenta: prev.cuenta && cuentaById(prev.cuenta) ? prev.cuenta : "" });
+    bancos.push({ nombre, n:parsed.length, metodo: prev.metodo || (state.cfg.metodos.find(m=>/cr[eé]dito/i.test(m))||state.cfg.metodos[0]), cuenta: prev.cuenta && cuentaById(prev.cuenta) ? prev.cuenta : "", pagoDesde: prev.pagoDesde && cuentaById(prev.pagoDesde) ? prev.pagoDesde : "" });
     rows.push(...parsed);
   });
   if(!rows.length) throw new Error("No encontré movimientos en el archivo. Debe tener fechas, descripciones y montos (con encabezados como Fecha / Descripción / Débitos / Créditos, o en el formato de BAC).");
   // claves de duplicado
-  const existentes = new Set(state.movs.map(m=>m.imp).filter(Boolean));
+  const existentes = new Set([...state.movs, ...state.transfers].map(m=>m.imp).filter(Boolean));
+  const bancoPorNombre = Object.fromEntries(bancos.map(b=>[b.nombre,b]));
   const occ = {};
   rows.forEach((r,i)=>{
     const base = impKey(r,""); occ[base]=(occ[base]||0)+1; r.key = impKey(r,occ[base]);
     r.i=i; r.dup = existentes.has(r.key);
-    const s = sugerir(r);
-    r.periodo = periodoDe(r.fecha);
-    r.accion = r.dup ? "Omitir" : s.accion; r.categoria = s.categoria || ""; r.fuente = r.dup ? "duplicado" : s.fuente; r.tocada=false;
+    const b = bancoPorNombre[r.banco];
+    const s = sugerir(r, b);
+    r.periodo = periodoDe(r.fecha, corteDeCuenta(b.cuenta)); r.perManual=false;
+    r.accion = r.dup ? "Omitir" : s.accion; r.categoria = s.categoria || ""; r.otra = s.otra || ""; r.fuente = r.dup ? "duplicado" : s.fuente; r.tocada=false;
   });
   rows.sort((a,b)=>a.banco.localeCompare(b.banco) || b.fecha.localeCompare(a.fecha));
   imp = { archivo:file.name, bancos, rows, filtro:"todos" };
   renderImport();
 }
-function cercaCorte(fecha){ const c=Number(state.cfg.diaCorte)||0; return c && +fecha.slice(8,10)===c; }
+function cercaCorte(fecha, corte){ const c=Number(corte||state.cfg.diaCorte)||0; return c && +fecha.slice(8,10)===c; }
+function corteBanco(nombre){ const b=imp && imp.bancos.find(x=>x.nombre===nombre); return b ? corteDeCuenta(b.cuenta) : undefined; }
 function catsImport(accion){ return accion==="Ingreso" ? state.cfg.catIngreso : state.cfg.catGasto.map(c=>c[0]); }
-const NOTAS = { aprendida:["good","Como la clasificaste antes"], sugerida:["","Sugerida"], pago:["warning","Pago a la tarjeta: se omite para no duplicar"], credito:["warning","Crédito / abono: revisa"], duplicado:["critical","Ya importado"] };
+const NOTAS = { aprendida:["good","Como la clasificaste antes"], sugerida:["","Sugerida"], pago:["warning","Pago a la tarjeta: no es gasto"], credito:["warning","Crédito / abono: revisa"], duplicado:["critical","Ya importado"],
+  retiro:["","Retiro de cajero → tu cuenta de Efectivo"], retiroSinEf:["warning","Retiro de cajero: crea una cuenta tipo Efectivo para registrarlo como transferencia"] };
+function rowListo(r){ return r.accion==="Omitir" || (r.accion==="Transferencia" ? !!r.otra : !!r.categoria); }
 function renderImport(){
   const el=$("impBody");
   if(!imp){ el.innerHTML=""; $("impStep2").style.display="none"; return; }
@@ -1701,46 +1826,59 @@ function renderImport(){
   const monExt=[...new Set(imp.rows.map(r=>r.moneda).filter(m=>m!==state.cfg.moneda))];
   $("impBancos").innerHTML = imp.bancos.map((b,bi)=>`<div class="imp-bank"><b>${esc(b.nombre)}</b> <span class="hint">${b.n} movimientos</span>
       <label>Método de pago <select data-bi="${bi}" data-k="metodo">${state.cfg.metodos.map(m=>`<option ${m===b.metodo?"selected":""}>${esc(m)}</option>`).join("")}</select></label>
-      <label>Cuenta <select data-bi="${bi}" data-k="cuenta"><option value="">— Sin cuenta —</option>${state.cuentas.map(c=>`<option value="${c.id}" ${c.id===b.cuenta?"selected":""}>${esc(c.nombre)}</option>`).join("")}</select></label></div>`).join("")
+      <label>Cuenta o tarjeta <select data-bi="${bi}" data-k="cuenta"><option value="">— Sin cuenta —</option>${state.cuentas.map(c=>`<option value="${c.id}" ${c.id===b.cuenta?"selected":""}>${esc(c.nombre)}${isCard(c)?" (tarjeta)":""}</option>`).join("")}</select></label>
+      ${isCard(cuentaById(b.cuenta))?`<label>Los pagos a esta tarjeta salen de <select data-bi="${bi}" data-k="pagoDesde"><option value="">— Elegir —</option>${state.cuentas.filter(c=>!isCard(c)).map(c=>`<option value="${c.id}" ${c.id===b.pagoDesde?"selected":""}>${esc(c.nombre)}</option>`).join("")}</select></label>`:""}</div>`).join("")
     + (monExt.length ? `<div class="imp-bank"><b>Tipo de cambio</b> ${monExt.map(m=>`<label>1 ${m} = <input type="number" min="0" step="0.01" class="imp-tc" data-m="${m}" value="${state.cfg.tc[m]||""}" placeholder="Ej. 505" style="width:110px"> ${state.cfg.moneda}</label>`).join(" ")}<span class="hint">Los montos en ${monExt.join(", ")} se convierten a ${state.cfg.moneda}; el monto original queda en la descripción.</span></div>` : "");
-  document.querySelectorAll("#impBancos select").forEach(s=>s.onchange=()=>{ imp.bancos[+s.dataset.bi][s.dataset.k]=s.value; });
+  document.querySelectorAll("#impBancos select").forEach(s=>s.onchange=()=>{ const b=imp.bancos[+s.dataset.bi]; b[s.dataset.k]=s.value;
+    // re-sugerir filas no tocadas de ese banco (pagos, retiros, mes de presupuesto según el corte de la tarjeta)
+    imp.rows.filter(r=>r.banco===b.nombre && !r.dup).forEach(r=>{
+      if(!r.perManual) r.periodo = periodoDe(r.fecha, corteDeCuenta(b.cuenta));
+      if(!r.tocada){ const sg=sugerir(r,b); if(["pago","retiro","retiroSinEf"].includes(sg.fuente)){ r.accion=sg.accion; r.otra=sg.otra||""; r.categoria=""; r.fuente=sg.fuente; } }
+      if(s.dataset.k==="pagoDesde" && r.fuente==="pago" && r.accion==="Transferencia" && !r.tocada) r.otra=s.value;
+    });
+    renderImport(); });
   document.querySelectorAll(".imp-tc").forEach(i=>i.onchange=()=>{ state.cfg.tc[i.dataset.m]=Math.max(0,parseFloat(i.value)||0); saveLocal(); renderImport(); });
-  const vis = imp.rows.filter(r=> imp.filtro==="todos" || (imp.filtro==="pend" && r.accion!=="Omitir" && !r.categoria) || (imp.filtro==="omit" && r.accion==="Omitir"));
+  const vis = imp.rows.filter(r=> imp.filtro==="todos" || (imp.filtro==="pend" && !rowListo(r)) || (imp.filtro==="omit" && r.accion==="Omitir"));
   const body = vis.map(r=>{
     const opts = catsImport(r.accion).map(c=>`<option ${c===r.categoria?"selected":""}>${esc(c)}</option>`).join("");
     const nota = NOTAS[r.fuente];
-    const falta = r.accion!=="Omitir" && !r.categoria;
+    const falta = !rowListo(r);
+    const bc = cuentaById((imp.bancos.find(b=>b.nombre===r.banco)||{}).cuenta);
+    const otras = state.cuentas.filter(c=>!bc || c.id!==bc.id);
+    const flecha = r.credito ? `desde → ${bc?esc(bc.nombre):"(sin cuenta)"}` : `${bc?esc(bc.nombre):"(sin cuenta)"} → hacia`;
     return `<tr class="${r.accion==="Omitir"?"imp-omit":""} ${falta?"imp-falta":""}">
       <td>${r.fecha.split("-").reverse().join("/")}</td>
-      <td><input type="month" value="${r.periodo}" data-i="${r.i}" class="imp-per" style="padding:4px 6px;font-size:12px;width:140px;${cercaCorte(r.fecha)?"outline:2px solid var(--warning);outline-offset:-1px":""}" ${r.accion==="Omitir"?"disabled":""}>${cercaCorte(r.fecha)?'<div class="hint" style="color:var(--warning)">día de corte</div>':""}</td>
+      <td><input type="month" value="${r.periodo}" data-i="${r.i}" class="imp-per" style="padding:4px 6px;font-size:12px;width:140px;${cercaCorte(r.fecha,corteBanco(r.banco))?"outline:2px solid var(--warning);outline-offset:-1px":""}" ${r.accion==="Omitir"||r.accion==="Transferencia"?"disabled":""}>${cercaCorte(r.fecha,corteBanco(r.banco))?'<div class="hint" style="color:var(--warning)">día de corte</div>':""}</td>
       <td>${esc(r.banco)}${r.tarjeta?`<div class="hint">•••• ${r.tarjeta}</div>`:""}</td>
       <td>${esc(r.desc)}${nota?`<div><span class="status ${nota[0]}">${nota[1]}</span></div>`:""}</td>
       <td class="num ${r.credito?"amt-i":""}">${r.credito?"+":""}${fmtC(r.monto,r.moneda)}</td>
-      <td><select data-i="${r.i}" data-k="accion" class="imp-sel"><option ${r.accion==="Gasto"?"selected":""}>Gasto</option><option ${r.accion==="Ingreso"?"selected":""}>Ingreso</option><option ${r.accion==="Omitir"?"selected":""}>Omitir</option></select></td>
-      <td>${r.accion==="Omitir"?'<span class="hint">—</span>':`<select data-i="${r.i}" data-k="categoria" class="imp-sel"><option value="">Elegir categoría…</option>${opts}</select>`}</td></tr>`;
+      <td><select data-i="${r.i}" data-k="accion" class="imp-sel"><option ${r.accion==="Gasto"?"selected":""}>Gasto</option><option ${r.accion==="Ingreso"?"selected":""}>Ingreso</option><option ${r.accion==="Transferencia"?"selected":""}>Transferencia</option><option ${r.accion==="Omitir"?"selected":""}>Omitir</option></select></td>
+      <td>${r.accion==="Omitir"?'<span class="hint">—</span>' : r.accion==="Transferencia" ? `<div class="hint">${flecha}</div><select data-i="${r.i}" data-k="otra" class="imp-sel"><option value="">Elegir cuenta…</option>${otras.map(c=>`<option value="${c.id}" ${c.id===r.otra?"selected":""}>${esc(c.nombre)}</option>`).join("")}</select>` : `<select data-i="${r.i}" data-k="categoria" class="imp-sel"><option value="">Elegir categoría…</option>${opts}</select>`}</td></tr>`;
   }).join("");
-  el.innerHTML = vis.length ? `<table><thead><tr><th>Fecha</th><th>Mes presup.</th><th>Banco</th><th>Descripción</th><th class="num">Monto</th><th>Acción</th><th>Categoría</th></tr></thead><tbody>${body}</tbody></table>` : '<div class="empty">Nada en este filtro</div>';
-  document.querySelectorAll(".imp-per").forEach(inp=>inp.onchange=()=>{ const r=imp.rows.find(x=>x.i===+inp.dataset.i); r.periodo = inp.value || periodoDe(r.fecha); });
+  el.innerHTML = vis.length ? `<table><thead><tr><th>Fecha</th><th>Mes presup.</th><th>Banco</th><th>Descripción</th><th class="num">Monto</th><th>Acción</th><th>Categoría / cuenta</th></tr></thead><tbody>${body}</tbody></table>` : '<div class="empty">Nada en este filtro</div>';
+  document.querySelectorAll(".imp-per").forEach(inp=>inp.onchange=()=>{ const r=imp.rows.find(x=>x.i===+inp.dataset.i); r.periodo = inp.value || periodoDe(r.fecha, corteBanco(r.banco)); r.perManual=true; });
   document.querySelectorAll(".imp-sel").forEach(s=>s.onchange=()=>{
     const r=imp.rows.find(x=>x.i===+s.dataset.i);
-    if(s.dataset.k==="accion"){ r.accion=s.value; if(!catsImport(r.accion).includes(r.categoria)) r.categoria=""; }
+    if(s.dataset.k==="accion"){ r.accion=s.value; if(!catsImport(r.accion).includes(r.categoria)) r.categoria="";
+      if(r.accion==="Transferencia" && !r.otra){ const ef=cuentaEfectivo(); const b=imp.bancos.find(x=>x.nombre===r.banco); r.otra = r.credito ? (b&&b.pagoDesde)||"" : (ef?ef.id:""); } }
+    else if(s.dataset.k==="otra"){ r.otra=s.value; if(r.fuente==="pago"){ const b=imp.bancos.find(x=>x.nombre===r.banco); if(b && !b.pagoDesde) b.pagoDesde=s.value; } }
     else r.categoria=s.value;
     r.tocada=true; if(r.fuente!=="duplicado") r.fuente = r.fuente==="pago"||r.fuente==="credito" ? r.fuente : "";
     // aplicar la misma clasificación a los otros movimientos con la misma descripción que no se han tocado
     const key=normDesc(r.desc); let n=0;
-    imp.rows.forEach(o=>{ if(o!==r && !o.tocada && !o.dup && normDesc(o.desc)===key && o.credito===r.credito){ o.accion=r.accion; o.categoria=r.categoria; o.fuente="aprendida"; n++; } });
+    imp.rows.forEach(o=>{ if(o!==r && !o.tocada && !o.dup && normDesc(o.desc)===key && o.credito===r.credito && o.banco===r.banco){ o.accion=r.accion; o.categoria=r.categoria; o.otra=r.otra; o.fuente="aprendida"; n++; } });
     if(n) toast(`Se aplicó también a ${n} movimiento${n>1?"s":""} con la misma descripción`);
     renderImport();
   });
   const aImp = imp.rows.filter(r=>r.accion!=="Omitir");
-  const falt = aImp.filter(r=>!r.categoria).length;
+  const falt = aImp.filter(r=>!rowListo(r)).length;
   const sinTC = monExt.filter(m=>!rate(m));
   const usaExt = aImp.some(r=>r.moneda!==state.cfg.moneda && !rate(r.moneda));
   const totG = sum(aImp.filter(r=>r.accion==="Gasto").map(r=>r.monto*(rate(r.moneda)||0)));
   $("impResumen").innerHTML = `${imp.rows.length} en el archivo · <b>${aImp.length}</b> por importar (gastos ${fmt(totG)}) · ${imp.rows.length-aImp.length} omitidos` +
-    (falt?` · <span style="color:var(--critical);font-weight:600">${falt} sin categoría</span>`:"") +
+    (falt?` · <span style="color:var(--critical);font-weight:600">${falt} sin categoría o cuenta</span>`:"") +
     (usaExt?` · <span style="color:var(--critical);font-weight:600">falta tipo de cambio ${sinTC.join(", ")}</span>`:"");
-  $("impPend").textContent = `Sin categoría (${falt})`;
+  $("impPend").textContent = `Pendientes (${falt})`;
   const btn=$("btnImportar"); btn.disabled = !aImp.length || falt>0 || usaExt;
   btn.textContent = aImp.length ? `Importar ${aImp.length} movimiento${aImp.length>1?"s":""}` : "Nada que importar";
   document.querySelectorAll("#impFiltros button").forEach(b=>b.classList.toggle("primary", b.dataset.f===imp.filtro));
@@ -1748,12 +1886,21 @@ function renderImport(){
 function confirmarImport(){
   if(!imp) return;
   const aImp = imp.rows.filter(r=>r.accion!=="Omitir");
-  if(aImp.some(r=>!r.categoria)){ toast("Faltan categorías"); return; }
+  if(aImp.some(r=>!rowListo(r))){ toast("Faltan categorías o cuentas"); return; }
   state.cfg.reglas = state.cfg.reglas || {};
   state.cfg.importBancos = state.cfg.importBancos || {};
-  imp.bancos.forEach(b=>state.cfg.importBancos[b.nombre]={metodo:b.metodo,cuenta:b.cuenta});
+  imp.bancos.forEach(b=>state.cfg.importBancos[b.nombre]={metodo:b.metodo,cuenta:b.cuenta,pagoDesde:b.pagoDesde||""});
   const banco = Object.fromEntries(imp.bancos.map(b=>[b.nombre,b]));
-  aImp.forEach(r=>{
+  let nT=0;
+  aImp.filter(r=>r.accion==="Transferencia").forEach(r=>{
+    const bancoCta = banco[r.banco].cuenta;
+    const desde = r.credito ? r.otra : bancoCta, hacia = r.credito ? bancoCta : r.otra;
+    const o = cuentaById(desde); const mon = o ? o.moneda : r.moneda;
+    state.transfers.push({ id:uid(), creado:stamp(), fecha:r.fecha, desde:desde||"", hacia:hacia||"", monto: conv(r.monto, r.moneda, mon), moneda:mon,
+      descripcion:r.desc, imp:r.key });
+    nT++;
+  });
+  aImp.filter(r=>r.accion!=="Transferencia").forEach(r=>{
     const r8 = rate(r.moneda) || 1;
     const ext = r.moneda!==state.cfg.moneda;
     state.movs.push({ id:uid(), creado:stamp(), fecha:r.fecha, periodo:r.periodo||periodoDe(r.fecha), tipo:r.accion, categoria:r.categoria,
@@ -1762,10 +1909,10 @@ function confirmarImport(){
   });
   // aprender: misma descripción → misma clasificación la próxima vez (incluye lo omitido a propósito)
   imp.rows.filter(r=>!r.dup && (r.tocada || r.fuente==="sugerida" || r.fuente==="aprendida")).forEach(r=>{
-    state.cfg.reglas[normDesc(r.desc)] = { accion:r.accion, categoria:r.categoria };
+    state.cfg.reglas[normDesc(r.desc)] = r.accion==="Transferencia" ? { accion:r.accion, categoria:"", otra:r.otra } : { accion:r.accion, categoria:r.categoria };
   });
   const n=aImp.length; imp=null; renderImport(); $("impFile").value="";
-  persist(); showTab("movs"); toast(`Se importaron ${n} movimientos`);
+  persist(); showTab("movs"); toast(`Se importaron ${n-nT} movimientos`+(nT?` y ${nT} transferencia${nT>1?"s":""}`:""));
 }
 
 $("impFile").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ await leerArchivoBanco(f); }catch(err){ console.error(err); toast(err.message); } };
@@ -1773,12 +1920,165 @@ document.querySelectorAll("#impFiltros button").forEach(b=>b.onclick=()=>{ imp.f
 $("btnImportar").onclick=confirmarImport;
 $("btnImpCancel").onclick=()=>{ imp=null; $("impFile").value=""; renderImport(); };
 
+// ---------- Cuotas (tasa cero / extrafinanciamientos) ----------
+function parseCuota(desc){
+  const d=sinAcentos(desc||"").toUpperCase(); if(!/CUOTA/.test(d)) return null;
+  const m = d.match(/CUOTA\s*[:#]?\s*(\d{1,3})\s*(?:\/|DE)\s*(\d{1,3})/) || d.match(/(\d{1,3})\s*\/\s*(\d{1,3})/);
+  if(!m) return null; const n=+m[1], N=+m[2];
+  return (n>=1 && N>=n && N<=120) ? {n,N} : null;
+}
+function cuotasInfo(){
+  const plans={};
+  state.movs.filter(m=>m.tipo==="Gasto").forEach(m=>{
+    const q=parseCuota(m.descripcion); if(!q) return;
+    const key=[normDesc(m.descripcion), q.N, m.origen||m.cuenta||"", Math.round(m.monto/100)].join("|");
+    const p=plans[key];
+    if(!p || q.n>p.n || (q.n===p.n && m.fecha>p.fecha)) plans[key]={desc:m.descripcion, n:q.n, N:q.N, monto:m.monto, fecha:m.fecha, periodo:per(m), categoria:m.categoria, origen:m.origen||cuentaNombre(m.cuenta)};
+  });
+  return Object.values(plans).map(p=>({...p, faltan:p.N-p.n, termina:addMonths(p.periodo,p.N-p.n), pendiente:Math.round((p.N-p.n)*p.monto*100)/100}))
+    .sort((a,b)=>a.termina.localeCompare(b.termina) || b.monto-a.monto);
+}
+function renderCuotas(k){
+  const all=cuotasInfo(), act=all.filter(q=>q.faltan>0 || q.periodo===k);
+  if(!act.length){ $("cuotasBox").innerHTML='<div class="empty">No se encontraron compras a cuotas. Se detectan solas cuando la descripción dice algo como “CUOTA 3/12” o “Cuota # 4/6” (también si las escribes así en un movimiento manual).</div>'; return; }
+  const vivas=act.filter(q=>q.faltan>0);
+  const mensual=sum(vivas.map(q=>q.monto)), total=sum(vivas.map(q=>q.pendiente));
+  const faltanEsteMes=sum(vivas.filter(q=>q.periodo<k && addMonths(q.periodo,1)<=k).map(q=>q.monto));
+  const lib={}; vivas.forEach(q=>{ const l=addMonths(q.termina,1); lib[l]=(lib[l]||0)+q.monto; });
+  const libTxt=Object.entries(lib).sort().slice(0,4).map(([m,v])=>`<b>${ymLabel(m)}</b>: ${fmt(v)}/mes`).join(" · ");
+  $("cuotasBox").innerHTML = `<div class="proj-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div><div class="label">Compromiso mensual</div><div class="value">${fmt(mensual)}</div><div class="note">${vivas.length} compra${vivas.length===1?"":"s"} a cuotas</div></div>
+      <div><div class="label">Total por pagar</div><div class="value">${fmt(total)}</div><div class="note">Cuotas restantes</div></div>
+      <div><div class="label">Aún sin cargar en ${ymLabel(k)}</div><div class="value">${fmt(faltanEsteMes)}</div><div class="note">Cuotas que deberían llegar este mes</div></div>
+    </div>
+    ${libTxt?`<div class="hint" style="margin-bottom:10px">Cuándo se te liberan: ${libTxt}</div>`:""}
+    <div class="table-wrap"><table><thead><tr><th>Compra</th><th>Cuota</th><th class="num">Monto</th><th class="num">Falta pagar</th><th>Última cuota</th></tr></thead><tbody>`+
+    act.map(q=>`<tr><td>${esc(q.desc)}<div class="hint">${esc(q.origen||"")}${q.categoria?" · "+esc(q.categoria):""}</div></td>
+      <td style="white-space:nowrap">${q.n} de ${q.N}<div class="bar" style="height:6px;border-radius:3px;background:var(--surface-2);margin-top:4px;width:70px"><div style="height:100%;width:${Math.round(q.n/q.N*100)}%;background:var(--series-1);border-radius:3px"></div></div></td>
+      <td class="num">${fmt(q.monto)}</td><td class="num">${q.faltan?`${fmt(q.pendiente)}<div class="hint">${q.faltan} cuota${q.faltan>1?"s":""}</div>`:'<span class="status good">Terminada</span>'}</td>
+      <td>${ymLabel(q.termina)}</td></tr>`).join("")+`</tbody></table></div>
+    <p class="hint" style="margin-top:8px">Las cuotas ya cuentan en el presupuesto de su categoría; este cuadro es para que veas cuánto te comprometen y cuándo terminan.</p>`;
+}
+
+// ---------- Registrar pago de un gasto fijo ----------
+let pagoCat=null;
+window.registrarPago = idx => {
+  const cat = state.cfg.catGasto[idx]; if(!cat) return;
+  const k = $("monthSel").value || periodoDe(todayISO());
+  const P = projection(k), g=P.by[cat[0]]||0, pref=(state.cfg.pagoFijo||{})[cat[0]]||{};
+  pagoCat=cat[0];
+  $("pgCat").textContent = `${cat[0]} · presupuesto ${fmt(cat[1])} · pagado ${fmt(g)} en ${ymLabel(k)}`;
+  $("pgMonto").value = Math.max(0, Math.round((cat[1]-g)*100)/100) || "";
+  $("pgFecha").value = todayISO(); $("pgPeriodo").value = k; $("pgDesc").value = "Pago " + cat[0];
+  $("pgCuenta").innerHTML = `<option value="">— Sin cuenta —</option>` + state.cuentas.map(c=>`<option value="${c.id}" ${c.id===pref.cuenta?"selected":""}>${esc(c.nombre)}${isCard(c)?" (tarjeta)":""}</option>`).join("");
+  $("pgMetodo").innerHTML = state.cfg.metodos.map(m=>`<option ${m===(pref.metodo||"")?"selected":""}>${esc(m)}</option>`).join("");
+  $("dlgPago").showModal(); $("pgMonto").focus();
+};
+$("pagoForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const monto=Math.round(parseFloat($("pgMonto").value)*100)/100; if(!(monto>0)){ toast("Monto no válido"); return; }
+  const cuenta=$("pgCuenta").value, metodo=$("pgMetodo").value;
+  state.movs.push({ id:uid(), creado:stamp(), fecha:$("pgFecha").value, periodo:$("pgPeriodo").value||periodoDe($("pgFecha").value), tipo:"Gasto", categoria:pagoCat,
+    descripcion:$("pgDesc").value.trim(), metodo, cuenta, monto });
+  state.cfg.pagoFijo = state.cfg.pagoFijo || {}; state.cfg.pagoFijo[pagoCat] = {cuenta, metodo};
+  $("dlgPago").close(); persist(); toast(`Pago de ${pagoCat} registrado: ${fmt(monto)}`);
+});
+$("pgCancel").onclick=()=>$("dlgPago").close();
+
+// ---------- Metas de ahorro ----------
+function mesesEntre(a,b){ const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return (by-ay)*12+(bm-am); }
+function metaInfo(m){
+  const c = m.cuenta && cuentaById(m.cuenta);
+  const actual = c ? Math.max(0, saldoCuenta(c).enPrincipal) : (Number(m.ahorrado)||0);
+  const falta = Math.max(0, m.objetivo - actual);
+  const cur = periodoDe(todayISO());
+  const meses = m.fecha && m.fecha>=cur ? mesesEntre(cur, m.fecha)+1 : 0;
+  const aporte = falta<=0 ? 0 : (meses ? falta/meses : falta);
+  return { actual, falta, meses, aporte:Math.round(aporte*100)/100, pct: m.objetivo? Math.min(1, actual/m.objetivo) : 0, completa: falta<=0, vencida: falta>0 && !meses, cuenta:c };
+}
+function aporteMetasMes(){ return sum((state.metas||[]).map(m=>metaInfo(m)).filter(i=>!i.completa).map(i=>i.aporte)); }
+function renderMetas(){
+  const ms=state.metas||[];
+  if(!ms.length){ $("metasBox").innerHTML='<div class="empty">Todavía no tienes metas. Por ejemplo: “Fondo de emergencia, ₡1 000 000 para junio”. Puedes ligarla a una cuenta (como tu CDP o una cuenta de ahorro) para que el avance se actualice solo.</div>'; return; }
+  const ap = aporteMetasMes();
+  $("metasBox").innerHTML = (ap?`<div class="hint" style="margin-bottom:12px">Para llegar a tiempo a todas tus metas, aparta en total <b>${fmt(ap)}</b> este mes.</div>`:"") + ms.map(m=>{
+    const i=metaInfo(m);
+    const st = i.completa ? ["good","¡Lograda!"] : i.vencida ? ["critical","Fecha vencida"] : ["", `${i.meses} mes${i.meses>1?"es":""}`];
+    return `<div class="budget"><div class="top"><span><b>${esc(m.nombre)}</b>${m.fecha?` <span class="hint">· ${ymLabel(m.fecha)}</span>`:""}</span><span class="status ${st[0]}">${st[1]}</span></div>
+      <div class="bar"><div style="width:${Math.round(i.pct*100)}%;background:${i.completa?"var(--good)":"var(--series-1)"}"></div></div>
+      <div class="meta"><span>${fmt(i.actual)} de ${fmt(m.objetivo)} (${Math.round(i.pct*100)}%)${i.cuenta?` · en ${esc(i.cuenta.nombre)}`:""}</span><span>${i.completa?"":(i.vencida?`Faltan ${fmt(i.falta)}`:`Aparta ${fmt(i.aporte)}/mes`)}</span></div>
+      <div style="margin-top:6px;display:flex;gap:6px"><button class="small" onclick="editarMeta('${m.id}')">Editar</button><button class="small danger" onclick="borrarMeta('${m.id}')">Eliminar</button></div></div>`;
+  }).join("");
+}
+let metaEdit=null;
+function abrirMeta(m){
+  metaEdit = m ? m.id : null;
+  $("mtTitulo").textContent = m ? "Editar meta" : "Nueva meta de ahorro";
+  $("mtNombre").value = m?m.nombre:""; $("mtObjetivo").value = m?m.objetivo:""; $("mtFecha").value = m?(m.fecha||""):addMonths(periodoDe(todayISO()),6);
+  $("mtCuenta").innerHTML = `<option value="">— Monto manual —</option>` + state.cuentas.filter(c=>!isCard(c)).map(c=>`<option value="${c.id}" ${m&&m.cuenta===c.id?"selected":""}>${esc(c.nombre)}${c.activa?"":" (inactiva)"}</option>`).join("");
+  $("mtAhorrado").value = m?(m.ahorrado||""):""; metaCuentaUI();
+  $("dlgMeta").showModal(); $("mtNombre").focus();
+}
+function metaCuentaUI(){ $("mtAhorradoLbl").style.display = $("mtCuenta").value ? "none" : ""; }
+$("mtCuenta").addEventListener("change",metaCuentaUI);
+window.editarMeta = id => abrirMeta((state.metas||[]).find(m=>m.id===id));
+window.borrarMeta = id => { const m=(state.metas||[]).find(x=>x.id===id); if(!m || !confirm(`¿Eliminar la meta "${m.nombre}"?`)) return; state.metas=state.metas.filter(x=>x.id!==id); persist(); };
+$("btnNuevaMeta").onclick=()=>abrirMeta(null);
+$("metaForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const data={ nombre:$("mtNombre").value.trim(), objetivo:Math.max(0,parseFloat($("mtObjetivo").value)||0), fecha:$("mtFecha").value, cuenta:$("mtCuenta").value, ahorrado:$("mtCuenta").value?0:Math.max(0,parseFloat($("mtAhorrado").value)||0) };
+  if(!data.nombre || !data.objetivo){ toast("Escribe el nombre y el monto objetivo"); return; }
+  state.metas = state.metas || [];
+  if(metaEdit) Object.assign(state.metas.find(m=>m.id===metaEdit), data); else state.metas.push({ id:uid(), creado:stamp(), ...data });
+  $("dlgMeta").close(); persist(); toast(metaEdit?"Meta actualizada":"Meta creada");
+});
+$("mtCancel").onclick=()=>$("dlgMeta").close();
+
+// ---------- Avisos ----------
+function renderAvisos(k){
+  const out=[]; const add=(lvl,txt)=>out.push([lvl,txt]);
+  const P=projection(k), cur=periodoDe(todayISO())===k;
+  if(cur && P.modoCuentas){ if(P.saldoCierre<0) add("critical",`Al cierre del mes te faltarían <b>${fmt(-P.saldoCierre)}</b>. Revisa la proyección en Presupuestos.`); }
+  else if(P.ingreso>0 && P.disponible<0) add("critical",`Con el ingreso del mes te faltarían <b>${fmt(-P.disponible)}</b>.`);
+  if(cur && P.diasRest!==null && P.diasRest<=5){
+    const pend=P.fijos.filter(([c,p])=>p>0 && (P.by[c]||0)<p);
+    if(pend.length) add("warning",`Faltan ${P.diasRest} día${P.diasRest>1?"s":""} para el corte y tienes fijos sin pagar completos: ${pend.map(([c,p])=>`${esc(c)} (${fmt(p-(P.by[c]||0))})`).join(", ")}.`);
+  }
+  P.vars.forEach(([c,p])=>{ if(!p) return; const g=P.by[c]||0;
+    if(g>p) add("critical",`<b>${esc(c)}</b>: te pasaste del presupuesto por ${fmt(g-p)}.`);
+    else if(g>=0.9*p) add("warning",`<b>${esc(c)}</b>: llevas el ${Math.round(g/p*100)}% del presupuesto del mes.`); });
+  // gasto inusual vs. promedio de los meses anteriores
+  const prev=[1,2,3].map(i=>addMonths(k,-i)).filter(m=>state.movs.some(x=>per(x)===m));
+  if(prev.length>=2){
+    const byPrev=prev.map(m=>{ const b={}; totalsFor(m).ms.filter(x=>x.tipo==="Gasto").forEach(x=>b[x.categoria]=(b[x.categoria]||0)+x.monto); return b; });
+    const umbral = state.cfg.moneda==="CRC" ? 10000 : 20;
+    Object.entries(P.by).forEach(([c,g])=>{ const avg=sum(byPrev.map(b=>b[c]||0))/prev.length;
+      if(avg>0 && g>1.5*avg && g-avg>=umbral) add("warning",`<b>${esc(c)}</b>: llevas ${fmt(g)} este mes, ${(g/avg).toLocaleString("es-CR",{maximumFractionDigits:1})} veces tu promedio de los últimos ${prev.length} meses (${fmt(avg)}).`); });
+  }
+  // tarjetas
+  state.cuentas.filter(isCard).forEach(c=>{
+    const deuda=-saldoCuenta(c).saldo, pp=proximoDia(c.diaPago);
+    if(pp && deuda>0){ const d=diasHasta(pp); if(d<=5) add(d<=2?"critical":"warning",`Pago de la tarjeta <b>${esc(c.nombre)}</b>: vence ${d===0?"hoy":d===1?"mañana":`en ${d} días`} (${fmtCorto(isoDe(pp))}). Deuda registrada ${fmtC(deuda,c.moneda)}. <button class="small" onclick="pagarTarjeta('${c.id}')">Pagar</button>`); }
+    if(c.limite && deuda>=0.8*c.limite) add("warning",`Tarjeta <b>${esc(c.nombre)}</b>: usas el ${Math.round(deuda/c.limite*100)}% del límite.`);
+  });
+  // saldos sin actualizar
+  state.cuentas.filter(c=>!isCard(c)&&c.activa).forEach(c=>{ const d=-diasHasta(new Date(c.fechaBase.slice(0,10)+"T00:00:00")); if(d>=30 && saldoCuenta(c).nMov===0) add("info",`Revisa el saldo de <b>${esc(c.nombre)}</b>: no se ajusta hace ${d} días y no tiene movimientos ligados.`); });
+  // cuotas que terminan y metas
+  cuotasInfo().filter(q=>q.faltan===0 && q.periodo===k).forEach(q=>add("good",`Este mes terminas de pagar <b>${esc(q.desc)}</b>: desde el próximo mes se liberan ${fmt(q.monto)}.`));
+  (state.metas||[]).forEach(m=>{ const i=metaInfo(m); if(i.vencida) add("info",`La meta <b>${esc(m.nombre)}</b> llegó a su fecha y le faltan ${fmt(i.falta)}. Edítala para ponerle una fecha nueva.`); });
+  const ico={critical:"⛔",warning:"⚠️",info:"ℹ️",good:"✅"};
+  const orden={critical:0,warning:1,info:2,good:3}; out.sort((a,b)=>orden[a[0]]-orden[b[0]]);
+  $("avisosCard").style.display = out.length ? "" : "none";
+  const li = ([l,t])=>`<div class="aviso ${l}"><span>${ico[l]}</span><div>${t}</div></div>`;
+  $("avisos").innerHTML = out.slice(0,5).map(li).join("") + (out.length>5?`<details><summary class="hint" style="cursor:pointer;margin-top:6px">Ver ${out.length-5} aviso${out.length-5>1?"s":""} más</summary>${out.slice(5).map(li).join("")}</details>`:"");
+}
+
 // ---------- Render general ----------
 function renderAll(){
   const k = $("monthSel").value || periodoDe(todayISO());
   const rg = rangoPeriodo(k); $("rangoSel").textContent = `Del ${fmtCorto(rg.ini)} al ${fmtCorto(rg.fin)}${state.cfg.diaCorte?` · corte día ${state.cfg.diaCorte}`:""}`;
   renderCuentas();
-  renderKpis(k); renderCatChart(k); renderTrend(k); renderBudgets(k); renderMovs();
+  renderAvisos(k); renderKpis(k); renderCatChart(k); renderTrend(k); renderBudgets(k); renderMovs();
   $("recent").innerHTML = movRows(sortedMovs().slice(0,8));
   if(document.activeElement?.closest?.("#tab-config")==null) renderConfig();
   const cur=$("fCat").value; fillSelect($("fCat"),catsFor(tipoActual),catsFor(tipoActual).includes(cur)?cur:catsFor(tipoActual)[0]);
