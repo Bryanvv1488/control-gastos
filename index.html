@@ -327,8 +327,7 @@ dialog h2{font-size:16px;margin:0 0 4px}
       <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:16px" id="pasteBox">
         <b style="font-size:13px">…o pega los movimientos copiados de la página del banco</b>
         <p class="hint" style="margin:4px 0 10px">Selecciona las filas en la página o app web del banco (fecha, descripción y monto), cópialas y pégalas aquí. Montos en colones y dólares se reconocen solos.</p>
-        <label class="f" style="max-width:320px">Banco o tarjeta <input id="pasteBanco" list="pasteBancos" placeholder="Ej. BAC" autocomplete="off"></label>
-        <datalist id="pasteBancos"></datalist>
+        <label class="f" style="max-width:320px">Banco o tarjeta <select id="pasteBanco"></select></label>
         <textarea id="pasteTxt" rows="6" spellcheck="false" placeholder="25/11/2026&#9;COMPASS RUTA 32 RUTA 2 SAN JOSE&#9;70.00 CRC&#10;27/11/2026&#9;ANTHROPIC* CLAUDE SUB&#9;&#9;20.00 USD"></textarea>
         <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="primary" id="btnPaste">Revisar movimientos pegados</button><button id="btnPasteClear">Limpiar</button></div>
       </div>
@@ -442,6 +441,10 @@ dialog h2{font-size:16px;margin:0 0 4px}
         <h2 style="margin-top:24px">Métodos de pago</h2>
         <div class="cat-list" id="metodos"></div>
         <button style="margin-top:10px" id="addMet">+ Agregar método</button>
+        <h2 style="margin-top:24px">Bancos</h2>
+        <p class="hint" style="margin:-6px 0 10px">Los que aparecen al pegar movimientos del banco.</p>
+        <div class="cat-list" id="bancosList"></div>
+        <button style="margin-top:10px" id="addBanco">+ Agregar banco</button>
         <h2 style="margin-top:24px">Día de corte</h2>
         <input type="number" id="diaCorte" min="0" max="31" step="1" style="max-width:120px">
         <p class="hint" style="margin-top:6px">Define el mes de presupuesto de cada movimiento. Con corte 24, todo lo del 25 de noviembre al 24 de diciembre es de <b>diciembre</b>. Usa 0 para trabajar por mes calendario. Cambiarlo solo afecta los movimientos nuevos; cada movimiento guarda su mes y lo puedes editar.</p>
@@ -589,7 +592,8 @@ const DEFAULTS = {
   importBancos: {},
   tc: {},
   catIngreso: ["Salario","Ingresos extra","Intereses / Inversiones","Reembolsos","Otros ingresos"],
-  metodos: ["Efectivo","Tarjeta de débito","Tarjeta de crédito","SINPE Móvil","Transferencia"]
+  metodos: ["Efectivo","Tarjeta de débito","Tarjeta de crédito","SINPE Móvil","Transferencia"],
+  bancos: ["BAC","Promerica"]
 };
 let state = { movs: [], cuentas: [], transfers: [], metas: [], cfg: structuredClone(DEFAULTS) };
 let fileHandle = null;
@@ -615,6 +619,7 @@ function normalizeCfg(cfg){
   cfg.reglas = cfg.reglas || {};
   cfg.importBancos = cfg.importBancos || {};
   cfg.pagoFijo = cfg.pagoFijo || {};
+  cfg.bancos = Array.isArray(cfg.bancos) && cfg.bancos.length ? cfg.bancos : [...DEFAULTS.bancos];
   return cfg;
 }
 function tipoGasto(cat){ const c = state.cfg.catGasto.find(x=>x[0]===cat); return c ? c[2] : "Variable"; }
@@ -822,6 +827,7 @@ function buildWorkbook(){
   state.cfg.catGasto.forEach(([c,p,t])=>cfgRows.push(["Categoría gasto",c,p||0,t]));
   state.cfg.catIngreso.forEach(c=>cfgRows.push(["Categoría ingreso",c,"",""]));
   state.cfg.metodos.forEach(c=>cfgRows.push(["Método de pago",c,"",""]));
+  (state.cfg.bancos||[]).forEach(c=>cfgRows.push(["Banco",c,"",""]));
   const ws4 = XLSX.utils.aoa_to_sheet(cfgRows);
   ws4["!cols"]=[{wch:24},{wch:40},{wch:20},{wch:18},{wch:20}];
   XLSX.utils.book_append_sheet(wb, ws4, "Configuración");
@@ -905,7 +911,8 @@ function parseWorkbook(buf){
       if(k==="Moneda") cfg.moneda=v;
       else if(k==="Categoría gasto") cfg.catGasto.push([v, Number(r["Presupuesto mensual"])||0, String(r["Tipo de gasto"]||"").trim()]);
       else if(k==="Categoría ingreso") cfg.catIngreso.push(v);
-      else if(k==="Método de pago") cfg.metodos.push(v); });
+      else if(k==="Método de pago") cfg.metodos.push(v);
+      else if(k==="Banco"){ cfg.bancos=cfg.bancos||[]; cfg.bancos.push(v); } });
     if(!cfg.catGasto.length) cfg.catGasto = structuredClone(DEFAULTS.catGasto);
     if(!cfg.catIngreso.length) cfg.catIngreso = [...DEFAULTS.catIngreso];
     if(!cfg.metodos.length) cfg.metodos = [...DEFAULTS.metodos];
@@ -1662,6 +1669,12 @@ function renderConfig(){
     persistAjuste(); });
   document.querySelectorAll(".ci").forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i, old=state.cfg.catIngreso[i], nv=inp.value.trim(); if(!nv) return renderConfig();
     state.movs.forEach(m=>{ if(m.tipo==="Ingreso"&&m.categoria===old) m.categoria=nv; }); state.cfg.catIngreso[i]=nv; persistAjuste(); });
+  $("bancosList").innerHTML = (state.cfg.bancos||[]).map((c,i)=>`<div class="cat-item" style="grid-template-columns:1fr auto"><input value="${esc(c)}" data-i="${i}" class="bk"><button class="small danger" onclick="removeItem('bancos',${i})">✕</button></div>`).join("");
+  document.querySelectorAll(".bk").forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i, old=state.cfg.bancos[i], nv=inp.value.trim(); if(!nv) return renderConfig();
+    state.cfg.bancos[i]=nv;
+    if(state.cfg.importBancos && state.cfg.importBancos[old] && !state.cfg.importBancos[nv]){ state.cfg.importBancos[nv]=state.cfg.importBancos[old]; delete state.cfg.importBancos[old]; }
+    if(state.cfg.ultimoBancoPegado===old) state.cfg.ultimoBancoPegado=nv;
+    persistAjuste(); });
   document.querySelectorAll(".mt").forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i, old=state.cfg.metodos[i], nv=inp.value.trim(); if(!nv) return renderConfig();
     state.movs.forEach(m=>{ if(m.metodo===old) m.metodo=nv; }); state.cfg.metodos[i]=nv; persistAjuste(); });
 }
@@ -1669,6 +1682,7 @@ window.removeItem=(key,i)=>{
   const name = key==="catGasto"? state.cfg[key][i][0] : state.cfg[key][i];
   if(state.cfg[key].length<=1){ toast("Debe quedar al menos uno"); return; }
   if(!confirm(`¿Quitar "${name}" de la lista? Los movimientos existentes conservan su valor.`)) return;
+  if(key==="bancos" && state.cfg.importBancos) delete state.cfg.importBancos[name];
   state.cfg[key].splice(i,1); persist(); renderConfig();
 };
 function enfocarUltimo(sel){ const l=document.querySelectorAll(sel); const x=l[l.length-1]; if(x){ x.focus(); x.select && x.select(); x.scrollIntoView({block:"center",behavior:"smooth"}); } }
@@ -1676,6 +1690,7 @@ $("addCatG").onclick=()=>{ state.cfg.catGasto.push(["Nueva categoría",0,"Variab
 $("diaCorte").onchange=()=>{ state.cfg.diaCorte=Math.max(0,Math.min(31,parseInt($("diaCorte").value)||0)); $("fPeriodo").value=periodoDe($("fFecha").value); periodoManual=false; persist(); };
 $("ingresoEsp").onchange=()=>{ state.cfg.ingresoEsperado=Math.max(0,parseFloat($("ingresoEsp").value)||0); persistAjuste(); };
 $("addCatI").onclick=()=>{ state.cfg.catIngreso.push("Nueva categoría"); persist(); renderConfig(); enfocarUltimo('#catIngreso .ci'); };
+$("addBanco").onclick=()=>{ state.cfg.bancos=state.cfg.bancos||[]; state.cfg.bancos.push("Nuevo banco"); persist(); renderConfig(); enfocarUltimo('#bancosList .bk'); };
 $("addMet").onclick=()=>{ state.cfg.metodos.push("Nuevo método"); persist(); renderConfig(); enfocarUltimo('#metodos .mt'); };
 $("moneda").onchange=()=>{ state.cfg.moneda=$("moneda").value; persist(); };
 
@@ -2087,14 +2102,28 @@ $("impFile").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ 
 document.querySelectorAll("#impFiltros button").forEach(b=>b.onclick=()=>{ imp.filtro=b.dataset.f; renderImport(); });
 $("btnImportar").onclick=confirmarImport;
 window.irAPegar = () => { showTab("importar"); llenarBancosPegar(); $("pasteBox").scrollIntoView({behavior:"smooth",block:"center"}); setTimeout(()=>$("pasteTxt").focus(),300); };
-function llenarBancosPegar(){
-  const nombres=[...new Set([...Object.keys(state.cfg.importBancos||{}), ...state.cuentas.filter(isCard).map(c=>c.nombre)])];
-  $("pasteBancos").innerHTML = nombres.map(n=>`<option value="${esc(n)}">`).join("");
-  if(!$("pasteBanco").value) $("pasteBanco").value = state.cfg.ultimoBancoPegado || nombres[0] || "";
+function listaBancos(){ return [...new Set([...(state.cfg.bancos||[]), ...Object.keys(state.cfg.importBancos||{})])]; }
+function llenarBancosPegar(sel){
+  const nombres = listaBancos();
+  const actual = sel || $("pasteBanco").value || state.cfg.ultimoBancoPegado || nombres[0] || "";
+  $("pasteBanco").innerHTML = nombres.map(n=>`<option value="${esc(n)}" ${n===actual?"selected":""}>${esc(n)}</option>`).join("") + `<option value="__nuevo__">+ Agregar otro banco…</option>`;
+  if(!nombres.includes(actual) && nombres[0]) $("pasteBanco").value = nombres[0];
 }
+function agregarBanco(){
+  const n = (prompt("Nombre del banco o tarjeta (ej. BN, Davivienda, BCR):")||"").trim();
+  if(!n) return null;
+  const existe = listaBancos().find(x=>x.toLowerCase()===n.toLowerCase());
+  if(existe) return existe;
+  state.cfg.bancos = state.cfg.bancos || []; state.cfg.bancos.push(n); persist(); renderConfig(); toast(`Banco ${n} agregado`);
+  return n;
+}
+$("pasteBanco").addEventListener("change",()=>{
+  if($("pasteBanco").value!=="__nuevo__") return;
+  const n = agregarBanco(); llenarBancosPegar(n || state.cfg.ultimoBancoPegado);
+});
 $("btnPaste").onclick=()=>{
   const t=$("pasteTxt").value; if(!t.trim()){ toast("Pega primero los movimientos"); $("pasteTxt").focus(); return; }
-  const banco=$("pasteBanco").value.trim(); if(!banco){ toast("Escribe de qué banco o tarjeta son"); $("pasteBanco").focus(); return; }
+  const banco=$("pasteBanco").value; if(!banco || banco==="__nuevo__"){ toast("Elige de qué banco o tarjeta son"); $("pasteBanco").focus(); return; }
   try{ leerTextoBanco(t, banco); state.cfg.ultimoBancoPegado = banco; saveLocal(); toast(`${imp.rows.length} movimiento${imp.rows.length>1?"s":""} reconocido${imp.rows.length>1?"s":""}`); }
   catch(err){ toast(err.message); }
 };
