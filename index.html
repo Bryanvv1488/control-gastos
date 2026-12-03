@@ -1244,7 +1244,7 @@ function startEdit(id){
 function delMov(id){
   const m = state.movs.find(x=>x.id===id); if(!m) return;
   if(!confirm(`¿Eliminar "${m.descripcion||m.categoria}" por ${fmt(m.monto)} del ${m.fecha}?`)) return;
-  state.movs = state.movs.filter(x=>x.id!==id); if(editId===id) resetForm();
+  state.movs = state.movs.filter(x=>x.id!==id); if(editId===id) resetForm(); if(editRowId===id) editRowId=null;
   persist(); toast("Movimiento eliminado");
 }
 $("movForm").addEventListener("submit",e=>{
@@ -1339,14 +1339,74 @@ function renderTrend(k){
 }
 
 // ---------- Tablas ----------
+// Edición en la misma fila (sin salir de la pestaña)
+let editRowId = null;
+function opcion(v,sel,txt){ return `<option value="${esc(v)}" ${v===sel?"selected":""}>${esc(txt??v)}</option>`; }
+function editRowHtml(m){
+  const cats = catsFor(m.tipo); const catsAll = cats.includes(m.categoria) ? cats : [...cats, m.categoria];
+  const mets = state.cfg.metodos.includes(m.metodo) || !m.metodo ? state.cfg.metodos : [...state.cfg.metodos, m.metodo];
+  const auto = periodoDe(m.fecha, corteDeCuenta(m.cuenta));
+  const sm = 'style="padding:5px 6px;font-size:12px"';
+  return `<tr class="edit-row" data-id="${m.id}" style="background:var(--surface-2)">
+    <td><input type="date" class="er-fecha" value="${m.fecha}" ${sm}></td>
+    <td><input type="month" class="er-per" value="${per(m)}" data-auto="${auto}" ${sm}></td>
+    <td><select class="er-tipo" ${sm}>${opcion("Gasto",m.tipo)}${opcion("Ingreso",m.tipo)}</select></td>
+    <td><select class="er-cat" ${sm}>${catsAll.map(c=>opcion(c,m.categoria)).join("")}</select></td>
+    <td><input type="text" class="er-desc" value="${esc(m.descripcion)}" maxlength="160" ${sm}></td>
+    <td><select class="er-met" ${sm}>${opcion("",m.metodo||"","—")}${mets.map(x=>opcion(x,m.metodo)).join("")}</select></td>
+    <td><select class="er-cta" ${sm}>${opcion("",m.cuenta||"","— Sin cuenta —")}${state.cuentas.map(c=>opcion(c.id,m.cuenta,c.nombre+(isCard(c)?" (tarjeta)":""))).join("")}${m.cuenta&&!cuentaById(m.cuenta)?opcion(m.cuenta,m.cuenta,"(cuenta eliminada)"):""}</select></td>
+    <td class="num"><input type="number" class="er-monto" value="${m.monto}" step="0.01" min="0.01" ${sm} style="padding:5px 6px;font-size:12px;width:110px;text-align:right"></td>
+    <td style="white-space:nowrap"><button class="small primary" onclick="guardarFila(this)">Guardar</button> <button class="small" onclick="cancelarFila()">Cancelar</button></td></tr>`;
+}
 function movRows(list, actions=true){
   if(!list.length) return '<div class="empty">No hay movimientos</div>';
   return `<table><thead><tr><th>Fecha</th><th>Mes presup.</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th>Método</th><th>Cuenta</th><th class="num">Monto</th>${actions?'<th></th>':''}</tr></thead><tbody>`+
-    list.map(m=>`<tr><td>${m.fecha.split("-").reverse().join("/")}</td><td>${ymShort(per(m))}</td><td><span class="pill ${m.tipo==="Gasto"?"g":"i"}">${m.tipo}</span></td>
+    list.map(m=> actions && m.id===editRowId ? editRowHtml(m) : `<tr><td>${m.fecha.split("-").reverse().join("/")}</td><td>${ymShort(per(m))}</td><td><span class="pill ${m.tipo==="Gasto"?"g":"i"}">${m.tipo}</span></td>
       <td>${esc(m.categoria)}</td><td>${esc(m.descripcion)}</td><td>${esc(m.metodo)}</td><td>${esc(cuentaNombre(m.cuenta))}</td>
       <td class="num ${m.tipo==="Gasto"?"amt-g":"amt-i"}">${m.tipo==="Gasto"?"−":"+"}${fmt(m.monto)}</td>
-      ${actions?`<td style="white-space:nowrap"><button class="small" onclick="startEdit('${m.id}')">Editar</button> <button class="small danger" onclick="delMov('${m.id}')">Eliminar</button></td>`:''}</tr>`).join("")+`</tbody></table>`;
+      ${actions?`<td style="white-space:nowrap"><button class="small" onclick="editarFila('${m.id}')">Editar</button> <button class="small danger" onclick="delMov('${m.id}')">Eliminar</button></td>`:''}</tr>`).join("")+`</tbody></table>`;
 }
+function redibujarTablas(){
+  const w=$("movTable"), st=w.scrollTop, sl=w.scrollLeft;
+  renderMovs(); $("recent").innerHTML = movRows(sortedMovs().slice(0,8));
+  w.scrollTop=st; w.scrollLeft=sl;
+}
+window.editarFila = id => {
+  if(editRowId && editRowId!==id && !confirm("Tienes otra fila en edición sin guardar. ¿Descartar esos cambios?")) return;
+  editRowId = id; redibujarTablas();
+  const tr = document.querySelector(`.tab.active tr.edit-row[data-id="${id}"]`) || document.querySelector(`tr.edit-row[data-id="${id}"]`);
+  if(tr){ const x=tr.querySelector(".er-monto"); x.focus(); x.select(); }
+};
+window.cancelarFila = () => { editRowId=null; redibujarTablas(); };
+window.guardarFila = btn => {
+  const tr = btn.closest("tr"), m = state.movs.find(x=>x.id===tr.dataset.id); if(!m) return;
+  const q = c => tr.querySelector(c).value;
+  const monto = Math.round(parseFloat(q(".er-monto"))*100)/100;
+  if(!(monto>0)){ toast("Monto no válido"); tr.querySelector(".er-monto").focus(); return; }
+  if(!q(".er-fecha")){ toast("Falta la fecha"); return; }
+  Object.assign(m, { fecha:q(".er-fecha"), periodo:q(".er-per")||periodoDe(q(".er-fecha"),corteDeCuenta(q(".er-cta"))), tipo:q(".er-tipo"), categoria:q(".er-cat"),
+    descripcion:q(".er-desc").trim(), metodo:q(".er-met"), cuenta:q(".er-cta"), monto });
+  editRowId = null; persist(); toast("Movimiento actualizado");
+};
+// cambios dentro de la fila en edición
+document.addEventListener("change", e=>{
+  const tr = e.target.closest && e.target.closest("tr.edit-row"); if(!tr) return;
+  const t = e.target;
+  if(t.classList.contains("er-tipo")){
+    const cats = catsFor(t.value), sel = tr.querySelector(".er-cat"), cur = sel.value;
+    sel.innerHTML = cats.map(c=>opcion(c, cats.includes(cur)?cur:cats[0])).join("");
+  }
+  if(t.classList.contains("er-fecha") || t.classList.contains("er-cta")){
+    const per = tr.querySelector(".er-per"), nuevo = periodoDe(tr.querySelector(".er-fecha").value, corteDeCuenta(tr.querySelector(".er-cta").value));
+    if(per.value === per.dataset.auto) per.value = nuevo;     // solo si no lo cambiaste a mano
+    per.dataset.auto = nuevo;
+  }
+});
+document.addEventListener("keydown", e=>{
+  const tr = e.target.closest && e.target.closest("tr.edit-row"); if(!tr) return;
+  if(e.key==="Enter"){ e.preventDefault(); guardarFila(tr.querySelector("button.primary")); }
+  if(e.key==="Escape"){ e.preventDefault(); cancelarFila(); }
+});
 function sortedMovs(){ return [...state.movs].sort((a,b)=>b.fecha.localeCompare(a.fecha) || b.id.localeCompare(a.id)); }
 function renderMovs(){
   const meses = [...new Set(state.movs.map(per))].sort().reverse();
