@@ -309,6 +309,7 @@ dialog h2{font-size:16px;margin:0 0 4px}
       <select id="flMes" style="width:auto"></select>
       <select id="flTipo" style="width:auto"><option value="">Todos los tipos</option><option>Gasto</option><option>Ingreso</option></select>
       <select id="flCat" style="width:auto"></select>
+      <select id="flBanco" style="width:auto"></select>
       <input type="search" id="flTxt" placeholder="Buscar descripción…" style="width:220px">
       <div class="spacer"></div>
       <span class="hint" id="flTotals"></span>
@@ -1371,16 +1372,25 @@ function editRowHtml(m){
     <td><select class="er-tipo" ${sm}>${opcion("Gasto",m.tipo)}${opcion("Ingreso",m.tipo)}</select></td>
     <td><select class="er-cat" ${sm}>${catsAll.map(c=>opcion(c,m.categoria)).join("")}</select></td>
     <td><input type="text" class="er-desc" value="${esc(m.descripcion)}" maxlength="160" ${sm}></td>
+    <td style="white-space:nowrap">${celdaBanco(m)}</td>
     <td><select class="er-met" ${sm}>${opcion("",m.metodo||"","—")}${mets.map(x=>opcion(x,m.metodo)).join("")}</select></td>
     <td><select class="er-cta" ${sm}>${opcion("",m.cuenta||"","— Sin cuenta —")}${state.cuentas.map(c=>opcion(c.id,m.cuenta,c.nombre+(isCard(c)?" (tarjeta)":""))).join("")}${m.cuenta&&!cuentaById(m.cuenta)?opcion(m.cuenta,m.cuenta,"(cuenta eliminada)"):""}</select></td>
     <td class="num"><input type="number" class="er-monto" value="${m.monto}" step="0.01" min="0.01" ${sm} style="padding:5px 6px;font-size:12px;width:110px;text-align:right"></td>
     <td style="white-space:nowrap"><button class="small primary" onclick="guardarFila(this)">Guardar</button> <button class="small" onclick="cancelarFila()">Cancelar</button></td></tr>`;
 }
+// Banco de un movimiento: el del archivo/texto importado, o el de la cuenta/tarjeta ligada
+function bancoDe(m){
+  if(m.origen) return String(m.origen).split(" •••• ")[0].trim();
+  const c = m.cuenta && cuentaById(m.cuenta);
+  return c ? (c.banco || c.nombre) : "";
+}
+function tarjetaDe(m){ const t = m.origen && String(m.origen).split(" •••• ")[1]; return t ? "•••• "+t.trim() : ""; }
+function celdaBanco(m){ const b=bancoDe(m), t=tarjetaDe(m); return b ? `${esc(b)}${t?`<div class="hint">${t}</div>`:""}` : '<span class="hint">—</span>'; }
 function movRows(list, actions=true){
   if(!list.length) return '<div class="empty">No hay movimientos</div>';
-  return `<table><thead><tr><th>Fecha</th><th>Mes presup.</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th>Método</th><th>Cuenta</th><th class="num">Monto</th>${actions?'<th></th>':''}</tr></thead><tbody>`+
+  return `<table><thead><tr><th>Fecha</th><th>Mes presup.</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th>Banco</th><th>Método</th><th>Cuenta</th><th class="num">Monto</th>${actions?'<th></th>':''}</tr></thead><tbody>`+
     list.map(m=> actions && m.id===editRowId ? editRowHtml(m) : `<tr><td>${m.fecha.split("-").reverse().join("/")}</td><td>${ymShort(per(m))}</td><td><span class="pill ${m.tipo==="Gasto"?"g":"i"}">${m.tipo}</span></td>
-      <td>${esc(m.categoria)}</td><td>${esc(m.descripcion)}</td><td>${esc(m.metodo)}</td><td>${esc(cuentaNombre(m.cuenta))}</td>
+      <td>${esc(m.categoria)}</td><td>${esc(m.descripcion)}</td><td style="white-space:nowrap">${celdaBanco(m)}</td><td>${esc(m.metodo)}</td><td>${esc(cuentaNombre(m.cuenta))}</td>
       <td class="num ${m.tipo==="Gasto"?"amt-g":"amt-i"}">${m.tipo==="Gasto"?"−":"+"}${fmt(m.monto)}</td>
       ${actions?`<td style="white-space:nowrap"><button class="small" onclick="editarFila('${m.id}')">Editar</button> <button class="small danger" onclick="delMov('${m.id}')">Eliminar</button></td>`:''}</tr>`).join("")+`</tbody></table>`;
 }
@@ -1435,12 +1445,15 @@ function renderMovs(){
   $("flMes").innerHTML = `<option value="">Todos los meses</option>`+meses.map(k=>`<option value="${k}" ${k===curM?"selected":""}>${ymLabel(k)}</option>`).join("");
   const cats = [...new Set([...state.cfg.catGasto.map(c=>c[0]),...state.cfg.catIngreso,...state.movs.map(m=>m.categoria)])];
   $("flCat").innerHTML = `<option value="">Todas las categorías</option>`+cats.map(c=>`<option ${c===curC?"selected":""}>${esc(c)}</option>`).join("");
-  const fm=$("flMes").value, ft=$("flTipo").value, fc=$("flCat").value, fx=$("flTxt").value.toLowerCase();
-  const list = sortedMovs().filter(m=>(!fm||per(m)===fm)&&(!ft||m.tipo===ft)&&(!fc||m.categoria===fc)&&(!fx||(m.descripcion+" "+m.categoria).toLowerCase().includes(fx)));
+  const bancos=[...new Set(state.movs.map(bancoDe).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const curB=$("flBanco").value;
+  $("flBanco").innerHTML = `<option value="">Todos los bancos</option>`+bancos.map(x=>`<option ${x===curB?"selected":""}>${esc(x)}</option>`).join("")+`<option value="__sin__" ${curB==="__sin__"?"selected":""}>Sin banco</option>`;
+  const fm=$("flMes").value, ft=$("flTipo").value, fc=$("flCat").value, fb=$("flBanco").value, fx=$("flTxt").value.toLowerCase();
+  const list = sortedMovs().filter(m=>(!fm||per(m)===fm)&&(!ft||m.tipo===ft)&&(!fc||m.categoria===fc)&&(!fb||(fb==="__sin__"?!bancoDe(m):bancoDe(m)===fb))&&(!fx||(m.descripcion+" "+m.categoria).toLowerCase().includes(fx)));
   $("movTable").innerHTML = movRows(list);
   const ti=sum(list.filter(m=>m.tipo==="Ingreso").map(m=>m.monto)), tg=sum(list.filter(m=>m.tipo==="Gasto").map(m=>m.monto));
   const n = `${list.length} movimiento${list.length===1?"":"s"}`;
-  if(ft || fc || fx){
+  if(ft || fc || fb || fx){
     // con filtros de tipo/categoría/texto solo se suman los movimientos que se ven
     $("flTotals").innerHTML = `${n} · Ingresos registrados <b class="amt-i">${fmt(ti)}</b> · Gastos <b class="amt-g">${fmt(tg)}</b> · Neto <b>${fmt(ti-tg)}</b>`;
   }else{
@@ -2315,7 +2328,7 @@ function showTab(t){
   document.querySelectorAll(".tab").forEach(s=>s.classList.toggle("active",s.id==="tab-"+t));
 }
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
-["flMes","flTipo","flCat"].forEach(id=>$(id).onchange=renderMovs); $("flTxt").oninput=renderMovs;
+["flMes","flTipo","flCat","flBanco"].forEach(id=>$(id).onchange=renderMovs); $("flTxt").oninput=renderMovs;
 $("monthSel").onchange=renderAll;
 $("btnOdLogin").onclick=odLogin; $("btnOdLogout").onclick=odLogout; $("btnOdSync").onclick=()=>{ $("storeMenu").open=false; odRefresh(); };
 $("btnOdUpload").onclick=()=>{ $("storeMenu").open=false; $("odFileInput").dataset.mode="replace"; $("odFileInput").click(); };
