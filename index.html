@@ -1385,8 +1385,11 @@ function bancoDe(m){
   return c ? (c.banco || c.nombre) : "";
 }
 function origenesConocidos(){
-  const set = new Set([...listaBancos(), ...state.movs.map(m=>m.origen).filter(Boolean)]);
-  return [...set].sort((a,b)=>a.localeCompare(b,"es"));
+  const conTarjeta = [...new Set(state.movs.map(m=>m.origen).filter(o=>o && o.includes(" •••• ")))];
+  const bancosConTarjeta = new Set(conTarjeta.map(o=>o.split(" •••• ")[0].trim()));
+  // el banco "solo" (sin tarjeta) aparece únicamente si ese banco todavía no tiene tarjetas
+  const solos = [...new Set([...listaBancos(), ...state.movs.map(m=>m.origen).filter(o=>o && !o.includes(" •••• "))])].filter(b=>!bancosConTarjeta.has(b));
+  return [...conTarjeta, ...solos].sort((a,b)=>a.localeCompare(b,"es"));
 }
 function opcionesBanco(sel){
   const lista = origenesConocidos(); if(sel && !lista.includes(sel)) lista.push(sel);
