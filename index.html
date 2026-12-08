@@ -1372,7 +1372,7 @@ function editRowHtml(m){
     <td><select class="er-tipo" ${sm}>${opcion("Gasto",m.tipo)}${opcion("Ingreso",m.tipo)}</select></td>
     <td><select class="er-cat" ${sm}>${catsAll.map(c=>opcion(c,m.categoria)).join("")}</select></td>
     <td><input type="text" class="er-desc" value="${esc(m.descripcion)}" maxlength="160" ${sm}></td>
-    <td style="white-space:nowrap">${celdaBanco(m)}</td>
+    <td><select class="er-banco" ${sm}>${opcionesBanco(bancoDe(m))}</select>${tarjetaDe(m)?`<div class="hint">${tarjetaDe(m)}</div>`:""}</td>
     <td><select class="er-met" ${sm}>${opcion("",m.metodo||"","—")}${mets.map(x=>opcion(x,m.metodo)).join("")}</select></td>
     <td><select class="er-cta" ${sm}>${opcion("",m.cuenta||"","— Sin cuenta —")}${state.cuentas.map(c=>opcion(c.id,m.cuenta,c.nombre+(isCard(c)?" (tarjeta)":""))).join("")}${m.cuenta&&!cuentaById(m.cuenta)?opcion(m.cuenta,m.cuenta,"(cuenta eliminada)"):""}</select></td>
     <td class="num"><input type="number" class="er-monto" value="${m.monto}" step="0.01" min="0.01" ${sm} style="padding:5px 6px;font-size:12px;width:110px;text-align:right"></td>
@@ -1384,6 +1384,12 @@ function bancoDe(m){
   const c = m.cuenta && cuentaById(m.cuenta);
   return c ? (c.banco || c.nombre) : "";
 }
+function opcionesBanco(sel){
+  const lista = listaBancos(); if(sel && !lista.includes(sel)) lista.push(sel);
+  return opcion("", sel||"", "— Sin banco —") + lista.map(b=>opcion(b, sel)).join("") + `<option value="__nuevo__">+ Agregar otro banco…</option>`;
+}
+// guarda sin redibujar las tablas (para no perder lo que se está editando en una fila)
+function guardarSinRedibujar(){ saveLocal(); if(odActive){ setDirty(true); odSave(); } else writeExcel(); }
 function tarjetaDe(m){ const t = m.origen && String(m.origen).split(" •••• ")[1]; return t ? "•••• "+t.trim() : ""; }
 function celdaBanco(m){ const b=bancoDe(m), t=tarjetaDe(m); return b ? `${esc(b)}${t?`<div class="hint">${t}</div>`:""}` : '<span class="hint">—</span>'; }
 function movRows(list, actions=true){
@@ -1412,6 +1418,9 @@ window.guardarFila = btn => {
   const monto = Math.round(parseFloat(q(".er-monto"))*100)/100;
   if(!(monto>0)){ toast("Monto no válido"); tr.querySelector(".er-monto").focus(); return; }
   if(!q(".er-fecha")){ toast("Falta la fecha"); return; }
+  const bk = q(".er-banco")==="__nuevo__" ? bancoDe(m) : q(".er-banco");
+  const tj = m.origen && String(m.origen).split(" •••• ")[1];
+  m.origen = bk ? bk + (tj ? " •••• "+tj.trim() : "") : "";
   Object.assign(m, { fecha:q(".er-fecha"), periodo:q(".er-per")||periodoDe(q(".er-fecha"),corteDeCuenta(q(".er-cta"))), tipo:q(".er-tipo"), categoria:q(".er-cat"),
     descripcion:q(".er-desc").trim(), metodo:q(".er-met"), cuenta:q(".er-cta"), monto });
   editRowId = null; persist(); toast("Movimiento actualizado");
@@ -1420,6 +1429,14 @@ window.guardarFila = btn => {
 document.addEventListener("change", e=>{
   const tr = e.target.closest && e.target.closest("tr.edit-row"); if(!tr) return;
   const t = e.target;
+  if(t.classList.contains("er-banco") && t.value==="__nuevo__"){
+    const n = (prompt("Nombre del banco (ej. BN, Davivienda, BCR):")||"").trim();
+    let elegido = "";
+    if(n){ elegido = listaBancos().find(x=>x.toLowerCase()===n.toLowerCase()) || n;
+      if(!listaBancos().includes(elegido)){ state.cfg.bancos=state.cfg.bancos||[]; state.cfg.bancos.push(elegido); guardarSinRedibujar(); toast(`Banco ${elegido} agregado`); } }
+    t.innerHTML = opcionesBanco(elegido || "");
+    t.value = elegido || "";
+  }
   if(t.classList.contains("er-tipo")){
     const cats = catsFor(t.value), sel = tr.querySelector(".er-cat"), cur = sel.value;
     sel.innerHTML = cats.map(c=>opcion(c, cats.includes(cur)?cur:cats[0])).join("");
