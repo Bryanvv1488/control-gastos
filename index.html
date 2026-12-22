@@ -676,11 +676,15 @@ function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2600); }
 function sum(arr){ return arr.reduce((a,b)=>a+b,0); }
+// Un "ingreso" que entra a una tarjeta de crédito (pago a la tarjeta, devolución, reverso) no es dinero que recibes:
+// reduce lo que debes en la tarjeta. Se separa del ingreso real.
+function esCreditoTarjeta(m){ if(m.tipo!=="Ingreso") return false; const c = m.cuenta && cuentaById(m.cuenta); return isCard(c) || (/cr[eé]dito/i.test(m.metodo||"") && !(c && !isCard(c))); }
 function totalsFor(k){
   const ms = state.movs.filter(m=>per(m)===k);
-  const ing = sum(ms.filter(m=>m.tipo==="Ingreso").map(m=>m.monto));
+  const credTarjeta = sum(ms.filter(esCreditoTarjeta).map(m=>m.monto));
+  const ing = sum(ms.filter(m=>m.tipo==="Ingreso" && !esCreditoTarjeta(m)).map(m=>m.monto));
   const gas = sum(ms.filter(m=>m.tipo==="Gasto").map(m=>m.monto));
-  return {ing,gas,bal:ing-gas,ms};
+  return {ing,gas,bal:ing-gas,ms,credTarjeta};
 }
 
 function fijoVar(ms){
@@ -712,7 +716,7 @@ function projection(k){
   // Todo lo demás (sin cuenta, cuenta inactiva o con fecha futura) y lo que falte para llegar al esperado se toma como "por recibir".
   const ingCuentaActiva = m => { const c = m.cuenta && cuentaById(m.cuenta); return !!(c && c.activa && !isCard(c)); };
   const ingresoEnCuentas = sum(t.ms.filter(m=>m.tipo==="Ingreso" && ingCuentaActiva(m) && m.fecha<=hoy).map(m=>m.monto));
-  const ingresoSinCuenta = sum(t.ms.filter(m=>m.tipo==="Ingreso" && !ingCuentaActiva(m) && m.fecha<=hoy).map(m=>m.monto));
+  const ingresoSinCuenta = sum(t.ms.filter(m=>m.tipo==="Ingreso" && !esCreditoTarjeta(m) && !ingCuentaActiva(m) && m.fecha<=hoy).map(m=>m.monto));
   const ingresoMes = Math.max(t.ing, esp);
   const ingresoPorRecibir = Math.max(0, ingresoMes - ingresoEnCuentas);
   const esMesActual = periodoDe(hoy)===k;
@@ -727,13 +731,15 @@ function projection(k){
   const ligadaATarjeta = m => isCard(m.cuenta && cuentaById(m.cuenta));
   const esTarjeta = m => /cr[eé]dito/i.test(m.metodo||"");
   const tarjetaSinCuenta = sum(t.ms.filter(m=>m.tipo==="Gasto" && esTarjeta(m) && !enCuentaActiva(m) && !ligadaATarjeta(m) && (!ultimaBaseTarjeta || m.fecha>ultimaBaseTarjeta)).map(m=>m.monto));
+  // pagos / devoluciones a tarjetas no registradas como cuenta: bajan lo que falta pagar de las compras con tarjeta
+  const creditosSinCuenta = sum(t.ms.filter(m=>esCreditoTarjeta(m) && !ligadaATarjeta(m) && (!ultimaBaseTarjeta || m.fecha>ultimaBaseTarjeta)).map(m=>m.monto));
   const deudaTarjetas = Math.max(0, tc.deudaAct);
-  const tarjetaPorPagar = Math.round((deudaTarjetas + tarjetaSinCuenta)*100)/100;
+  const tarjetaPorPagar = Math.round(Math.max(0, deudaTarjetas + tarjetaSinCuenta - creditosSinCuenta)*100)/100;
   const modoCuentas = esMesActual && nActivas>0;
   const fondos = tc.act + ingresoPorRecibir;                          // dinero con que cuentas para el resto del mes
   const margenVarC = fondos - tarjetaPorPagar - fijoPend;             // lo que queda para variables
   const saldoCierre = margenVarC - varPend;                           // lo que quedaría en cuentas al cierre
-  return { ...t, deudaTarjetas, tarjetaSinCuenta, ingresoEnCuentas, ingresoSinCuenta, ingresoMes, modoCuentas, fondos, tarjetaPorPagar, margenVarC, by, fv, fijoPend, cuentasAct: tc.act, sinTC: tc.sinTC, ingresoPorRecibir, saldoCierre, esMesActual, nActivas, varPend, fijosSinMonto, esp, ingreso, ingresoFuente: (esp>t.ing?"esperado":"registrado"), pendiente, comprometido, disponible, margenVar, diasRest, fijos, vars };
+  return { ...t, deudaTarjetas, tarjetaSinCuenta, creditosSinCuenta, ingresoEnCuentas, ingresoSinCuenta, ingresoMes, modoCuentas, fondos, tarjetaPorPagar, margenVarC, by, fv, fijoPend, cuentasAct: tc.act, sinTC: tc.sinTC, ingresoPorRecibir, saldoCierre, esMesActual, nActivas, varPend, fijosSinMonto, esp, ingreso, ingresoFuente: (esp>t.ing?"esperado":"registrado"), pendiente, comprometido, disponible, margenVar, diasRest, fijos, vars };
 }
 // ---------- Cuentas ----------
 const MONEDAS = {CRC:"Colones (₡)",USD:"Dólares ($)",EUR:"Euros (€)",MXN:"Pesos MXN"};
@@ -1605,7 +1611,7 @@ function renderProjection(k){
     `<span><i class="hatch"></i>Fijos pendientes</span><span><i class="hatch2"></i>Variables pendientes</span><span><i style="background:var(--text-primary);width:2px"></i>${baseLbl}</span></div>`;
   const kpis = C ? `
       <div><div class="label">Dinero disponible</div><div class="value amt-i">${fmt(P.fondos)}</div><div class="note">Cuentas activas ${fmt(P.cuentasAct)} + por recibir ${fmt(P.ingresoPorRecibir)}<br>Ingreso del mes ${fmt(P.ingresoMes)}${P.ingresoEnCuentas?` − ya en cuentas ${fmt(P.ingresoEnCuentas)}`:""}${!P.esp?' · <span style="color:var(--warning)">sin ingreso esperado definido</span>':""}</div></div>
-      <div><div class="label">Tarjeta por pagar</div><div class="value">${fmt(P.tarjetaPorPagar)}</div><div class="note">${P.deudaTarjetas?`Deuda actual de tus tarjetas${P.tarjetaSinCuenta?` + ${fmt(P.tarjetaSinCuenta)} sin tarjeta asignada`:""}`:"Compras con tarjeta de crédito del mes"}</div></div>
+      <div><div class="label">Tarjeta por pagar</div><div class="value">${fmt(P.tarjetaPorPagar)}</div><div class="note">${P.deudaTarjetas?`Deuda actual de tus tarjetas${P.tarjetaSinCuenta?` + ${fmt(P.tarjetaSinCuenta)} sin tarjeta asignada`:""}`:`Compras con tarjeta del mes ${fmt(P.tarjetaSinCuenta)}`}${P.creditosSinCuenta?`<br>− pagos y devoluciones a la tarjeta ${fmt(P.creditosSinCuenta)}`:""}</div></div>
       <div><div class="label">Pendiente por aplicar</div><div class="value">${fmt(P.pendiente)}</div><div class="note">Fijos ${fmt(P.fijoPend)} · Variables ${fmt(P.varPend)} (estimado)</div></div>
       <div><div class="label">${disponible<0?"Faltante al cierre":"Sobrante al cierre"}</div><div class="value ${disponible<0?"amt-g":"amt-i"}">${fmt(disponible)}</div><div class="note">Disponible − tarjeta − pendientes</div></div>`
     : `
