@@ -487,6 +487,11 @@ main:has(#tab-movs.active){max-width:1800px}
         <h2 style="margin-top:24px">Tarjetas por banco</h2>
         <p class="hint" style="margin:-6px 0 10px">Las que aparecen en “Banco / tarjeta”. Quitar una de la lista no cambia los movimientos que ya la tienen.</p>
         <div class="cat-list" id="tarjetasList"></div>
+        <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <select id="tjBanco" style="max-width:170px"></select>
+          <input id="tjDig" inputmode="numeric" maxlength="4" placeholder="Últimos 4 dígitos" style="max-width:150px">
+          <button id="addTarjeta">+ Agregar tarjeta</button>
+        </div>
         <h2 style="margin-top:24px">Día de corte</h2>
         <input type="number" id="diaCorte" min="0" max="31" step="1" style="max-width:120px">
         <p class="hint" style="margin-top:6px">Define el mes de presupuesto de cada movimiento. Con corte 24, todo lo del 25 de noviembre al 24 de diciembre es de <b>diciembre</b>. Usa 0 para trabajar por mes calendario. Cambiarlo solo afecta los movimientos nuevos; cada movimiento guarda su mes y lo puedes editar.</p>
@@ -1956,11 +1961,23 @@ function renderConfig(){
     state.movs.forEach(m=>{ if(m.tipo==="Ingreso"&&m.categoria===old) m.categoria=nv; }); state.cfg.catIngreso[i]=nv; persistAjuste(); });
   const tjs = origenesConocidos().filter(o=>o.includes(" •••• "));
   $("tarjetasList").innerHTML = tjs.length ? tjs.map(t=>{ const n=state.movs.filter(m=>m.origen===t).length;
-      return `<div class="cat-item" style="grid-template-columns:1fr auto auto"><span>${esc(t)}</span><span class="hint">${n} mov.</span><button class="small danger" data-tj="${esc(t)}" ${n?'title="Tiene movimientos: seguirá apareciendo mientras los tenga"':""}>✕</button></div>`; }).join("")
+      return `<div class="cat-item" style="grid-template-columns:1fr auto auto"><input value="${esc(t)}" data-tjold="${esc(t)}" class="tjn" title="Escribe Banco •••• 1234"><span class="hint">${n} mov.</span><button class="small danger" data-tj="${esc(t)}" ${n?'title="Tiene movimientos: seguirá apareciendo mientras los tenga"':""}>✕</button></div>`; }).join("")
     : '<div class="hint">Todavía no hay tarjetas. Se agregan solas al importar o con “+ Agregar banco o tarjeta…”.</div>';
   document.querySelectorAll("#tarjetasList button[data-tj]").forEach(bt=>bt.onclick=()=>{ const t=bt.dataset.tj; const n=state.movs.filter(m=>m.origen===t).length;
     if(n){ alert(`"${t}" tiene ${n} movimiento(s) y seguirá en la lista mientras los tenga. Si quieres que no aparezca, cambia el banco de esos movimientos (filtra por banco en Movimientos y edítalos).`); return; }
     state.cfg.tarjetas=(state.cfg.tarjetas||[]).filter(x=>x!==t); persist(); renderConfig(); });
+  { const sb=$("tjBanco"), prev=sb.value; sb.innerHTML=(state.cfg.bancos||[]).map(b=>`<option>${esc(b)}</option>`).join(""); if(prev && (state.cfg.bancos||[]).includes(prev)) sb.value=prev; }
+  document.querySelectorAll("#tarjetasList .tjn").forEach(inp=>inp.onchange=()=>{
+    const old=inp.dataset.tjold, mm=inp.value.trim().match(/^(.+?)\s*(?:•+|\*+|-)?\s*(\d{4})$/);
+    if(!mm){ alert("Escríbela como: Banco •••• 1234 (nombre del banco y los últimos 4 dígitos)."); inp.value=old; return; }
+    const nv=`${mm[1].trim()} •••• ${mm[2]}`; if(nv===old) { inp.value=nv; return; }
+    const n=state.movs.filter(m=>m.origen===old).length;
+    if(n && !confirm(`Se cambiará "${old}" por "${nv}" en ${n} movimiento(s) y en las tarjetas ligadas. ¿Continuar?`)){ inp.value=old; return; }
+    state.movs.forEach(m=>{ if(m.origen===old) m.origen=nv; });
+    state.cuentas.forEach(c=>{ if(Array.isArray(c.origenes)) c.origenes=[...new Set(c.origenes.map(o=>o===old?nv:o))]; });
+    state.cfg.tarjetas=[...new Set((state.cfg.tarjetas||[]).filter(x=>x!==old).concat(nv))];
+    if(state.cfg.ultimoBancoPegado===old) state.cfg.ultimoBancoPegado=nv;
+    persist(); renderConfig(); toast("Tarjeta actualizada"); });
   $("bancosList").innerHTML = (state.cfg.bancos||[]).map((c,i)=>`<div class="cat-item" style="grid-template-columns:1fr auto"><input value="${esc(c)}" data-i="${i}" class="bk"><button class="small danger" onclick="removeItem('bancos',${i})">✕</button></div>`).join("");
   document.querySelectorAll(".bk").forEach(inp=>inp.onchange=()=>{ const i=+inp.dataset.i, old=state.cfg.bancos[i], nv=inp.value.trim(); if(!nv) return renderConfig();
     state.cfg.bancos[i]=nv;
@@ -2015,7 +2032,7 @@ function renderCuentas(){
   if(!$("tFecha").value) $("tFecha").value=todayISO();
   const trs=[...state.transfers].sort((a,b)=>b.fecha.localeCompare(a.fecha)||(b.creado||"").localeCompare(a.creado||""));
   $("trfTable").innerHTML = trs.length ? `<table><thead><tr><th>Fecha</th><th>Desde</th><th>Hacia</th><th class="num">Monto</th><th></th></tr></thead><tbody>`+
-    trs.map(t=>{ const o=cuentaById(t.desde); return `<tr><td>${t.fecha.split("-").reverse().join("/")}</td><td>${esc(cuentaNombre(t.desde)||"—")}${t.descripcion?`<div class="hint">${esc(t.descripcion)}</div>`:""}</td><td>${esc(cuentaNombre(t.hacia)||"—")}</td><td class="num">${fmtC(t.monto,t.moneda||(o?o.moneda:main))}</td><td><button class="small danger" onclick="borrarTrf('${t.id}')">Eliminar</button></td></tr>`; }).join("")+`</tbody></table>`
+    trs.map(t=>{ if(t.id===trfEditando) return filaEdicionTrf(t); const o=cuentaById(t.desde); return `<tr><td>${t.fecha.split("-").reverse().join("/")}</td><td>${esc(cuentaNombre(t.desde)||"—")}${t.descripcion?`<div class="hint">${esc(t.descripcion)}</div>`:""}</td><td>${esc(cuentaNombre(t.hacia)||"—")}</td><td class="num">${fmtC(t.monto,t.moneda||(o?o.moneda:main))}</td><td style="white-space:nowrap"><button class="small" onclick="editarTrf('${t.id}')">Editar</button> <button class="small danger" onclick="borrarTrf('${t.id}')">Eliminar</button></td></tr>`; }).join("")+`</tbody></table>`
     : '<div class="empty">Sin transferencias</div>';
   // tipo de cambio: solo monedas en uso distintas a la principal
   const extranjeras = [...new Set(state.cuentas.map(c=>c.moneda).filter(m=>m!==main))];
@@ -2116,6 +2133,33 @@ window.borrarCuenta=id=>{ const c=cuentaById(id); const n=state.movs.filter(m=>m
   if(!confirm(`¿Eliminar la cuenta "${c.nombre}"?`+(n?`\n${n} movimientos quedarán marcados como "(cuenta eliminada)"; no se borran.`:""))) return;
   state.cuentas=state.cuentas.filter(x=>x.id!==id); if(editCuenta===id) resetAccForm(); persist(); };
 window.borrarTrf=id=>{ if(!confirm("¿Eliminar esta transferencia? Los saldos de las dos cuentas se recalculan.")) return; state.transfers=state.transfers.filter(t=>t.id!==id); persist(); };
+let trfEditando = null;
+function editarTrf(id){ trfEditando = id; renderCuentas(); const r=document.querySelector("#trfTable .trf-edit"); if(r) r.scrollIntoView({block:"nearest"}); }
+function filaEdicionTrf(t){
+  const optsC = sel => `<option value="">— Sin cuenta —</option>` + state.cuentas.map(c=>`<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.nombre)}</option>`).join("");
+  const o = cuentaById(t.desde), mon = t.moneda || (o?o.moneda:state.cfg.moneda);
+  const optsM = sel => Object.keys(MONEDAS).map(k=>`<option value="${k}" ${k===sel?"selected":""}>${k}</option>`).join("");
+  const st = 'style="width:100%;min-width:0"';
+  return `<tr class="trf-edit"><td><input type="date" class="te-fecha" value="${t.fecha}" ${st}></td>
+    <td><select class="te-desde" ${st}>${optsC(t.desde)}</select><input class="te-desc" value="${esc(t.descripcion||"")}" placeholder="Descripción" style="width:100%;margin-top:4px"></td>
+    <td><select class="te-hacia" ${st}>${optsC(t.hacia)}</select>
+      <div class="te-dest" style="margin-top:4px;display:flex;gap:4px"><select class="te-mondest" title="Moneda que se aplica en el destino">${`<option value="">Destino: auto</option>`+optsM(t.monedaDestino||"")}</select><input type="number" step="0.01" class="te-montodest" value="${t.montoDestino!==undefined&&t.montoDestino!==""?t.montoDestino:""}" placeholder="Monto destino" style="width:110px"></div></td>
+    <td class="num"><div style="display:flex;gap:4px;justify-content:flex-end"><select class="te-mon" style="min-width:72px">${optsM(mon)}</select><input type="number" step="0.01" min="0" class="te-monto" value="${t.monto}" style="width:110px"></div></td>
+    <td style="white-space:nowrap"><button class="small primary" onclick="guardarTrf('${t.id}')">Guardar</button> <button class="small" onclick="trfEditando=null;renderCuentas()">Cancelar</button></td></tr>`;
+}
+function guardarTrf(id){
+  const t = state.transfers.find(x=>x.id===id), r = document.querySelector("#trfTable .trf-edit"); if(!t||!r) return;
+  const v = c => r.querySelector(c).value;
+  const fecha=v(".te-fecha"), desde=v(".te-desde"), hacia=v(".te-hacia"), monto=Math.round(parseFloat(v(".te-monto"))*100)/100;
+  if(!fecha){ toast("Falta la fecha"); return; }
+  if(!(monto>0)){ toast("El monto debe ser mayor a cero"); return; }
+  if(!desde && !hacia){ toast("Escoge al menos la cuenta de origen o la de destino"); return; }
+  if(desde && desde===hacia){ toast("Origen y destino no pueden ser la misma cuenta"); return; }
+  t.fecha=fecha; t.desde=desde; t.hacia=hacia; t.monto=monto; t.moneda=v(".te-mon"); t.descripcion=v(".te-desc").trim();
+  const md=v(".te-mondest"), mt=v(".te-montodest");
+  if(md && mt!==""){ t.monedaDestino=md; t.montoDestino=Math.round(parseFloat(mt)*100)/100; } else { delete t.monedaDestino; delete t.montoDestino; }
+  trfEditando=null; persist(); toast("Transferencia actualizada");
+}
 function trfDestinoUI(){
   const dd=cuentaById($("tHacia").value), o=cuentaById($("tDesde").value), m2=moneda2(dd);
   $("tDestBox").style.display = m2 ? "" : "none"; if(!m2) return;
@@ -2125,6 +2169,14 @@ function trfDestinoUI(){
   $("tDestHint").textContent = o && monto ? (o.moneda===md ? `Se aplican ${fmtC(monto,md)} al saldo en ${md}.` : `Si lo dejas en “auto”: ${fmtC(conv(monto,o.moneda,md),md)} al tipo de cambio de la app. Si el banco aplicó otro monto, escríbelo.`) : "";
 }
 ["tHacia","tDesde","tMonDest"].forEach(id=>$(id).addEventListener("change",trfDestinoUI)); $("tMonto").addEventListener("input",trfDestinoUI);
+$("addTarjeta").addEventListener("click",()=>{
+  const b=$("tjBanco").value.trim(), d=$("tjDig").value.replace(/\D/g,"");
+  if(!b){ toast("Primero agrega el banco en la lista de bancos"); return; }
+  if(d.length!==4){ toast("Escribe los últimos 4 dígitos de la tarjeta"); $("tjDig").focus(); return; }
+  const val=`${b} •••• ${d}`; state.cfg.tarjetas=state.cfg.tarjetas||[];
+  if(origenesConocidos().includes(val)){ toast(`${val} ya está en la lista`); return; }
+  state.cfg.tarjetas.push(val); $("tjDig").value=""; persist(); renderConfig(); toast(`Agregada ${val}`);
+});
 $("trfForm").addEventListener("submit",e=>{
   e.preventDefault();
   const desde=$("tDesde").value, hacia=$("tHacia").value, monto=Math.round(parseFloat($("tMonto").value)*100)/100;
