@@ -848,7 +848,11 @@ function saldoCuenta(c, hasta, hastaPer){
   });
   state.transfers.forEach(t=>{
     if(!despuesDeBase(t,c) || (hasta && t.fecha>hasta)) return;
-    if(t.desde===c.id){ s -= t.monto; nMov++; }
+    if(t.desde===c.id){
+      const monT = t.moneda || c.moneda;
+      if(m2 && monT===m2) s2 -= t.monto; else s -= (monT===c.moneda ? t.monto : conv(t.monto, monT, c.moneda));
+      suma(det.compras, m2 && monT===m2 ? m2 : c.moneda, t.monto); nMov++;
+    }
     if(t.hacia===c.id){
       const o=cuentaById(t.desde); const monT = t.moneda || (o?o.moneda:state.cfg.moneda);
       const destMon = t.monedaDestino || (m2 && monT===m2 ? m2 : c.moneda);
@@ -1663,9 +1667,12 @@ function renderCorte(fm, fb){
     let saldo=null, baseOk=false;
     if(acc){ baseOk = acc.fechaBase.slice(0,10) <= rg.fin; if(baseOk) saldo = saldoCuenta(acc, rg.fin, fm); [acc.moneda, moneda2(acc)].filter(Boolean).forEach(c=>{ if(!mons.includes(c)) mons.push(c); }); }
     const filas = mons.map(cur=>{
-      const comp = sum(ms.filter(m=>m.tipo==="Gasto" && monOrig(m)===cur).map(montoO));
+      let comp = sum(ms.filter(m=>m.tipo==="Gasto" && monOrig(m)===cur).map(montoO));
       // pagos a la tarjeta registrados como transferencia (desde tu banco) dentro de este corte
-      const trs = state.transfers.filter(t=>t.fecha>=rg.ini && t.fecha<=rg.fin && ((acc && t.hacia===acc.id) || (t.imp && (()=>{ const q=String(t.imp).split("|"); return (q[0]+(q[1]?" •••• "+q[1]:""))===o; })())));
+      const trsAll = state.transfers.filter(t=>t.fecha>=rg.ini && t.fecha<=rg.fin && ((acc && (t.hacia===acc.id || t.desde===acc.id)) || (t.imp && (()=>{ const q=String(t.imp).split("|"); return (q[0]+(q[1]?" •••• "+q[1]:""))===o || (acc && (acc.origenes||[]).includes(q[0]+(q[1]?" •••• "+q[1]:""))); })())));
+      const esEntrada = t => acc ? t.hacia===acc.id : isCard(cuentaById(t.hacia));
+      const trs = trsAll.filter(esEntrada);
+      const cargTrf = sum(trsAll.filter(t=>!esEntrada(t) && (t.moneda||state.cfg.moneda)===cur).map(t=>Number(t.monto)||0));
       const credTrf = sum(trs.map(t=>{
         const o2=cuentaById(t.desde), monT=t.moneda||(o2?o2.moneda:state.cfg.moneda);
         const dm = t.monedaDestino || monT;
@@ -1673,6 +1680,7 @@ function renderCorte(fm, fb){
         return (t.monedaDestino && t.montoDestino!==undefined && t.montoDestino!=="") ? Number(t.montoDestino) : t.monto;
       }));
       const cred = sum(ms.filter(m=>m.tipo==="Ingreso" && monOrig(m)===cur).map(montoO)) + credTrf;
+      comp += cargTrf;
       let appVal=null, lblApp;
       if(acc && baseOk){ const v = cur===acc.moneda ? -saldo.saldo : (cur===moneda2(acc) ? -saldo.saldo2 : null); if(v!==null){ appVal=v; lblApp=`Saldo al corte (${fmtCorto(rg.fin)})`; } }
       if(appVal===null){ appVal=comp; lblApp="Compras del período"; }
