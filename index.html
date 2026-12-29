@@ -408,6 +408,8 @@ main:has(#tab-movs.active){max-width:1800px}
               <label class="f">Moneda <select id="aMoneda"></select></label>
             </div>
             <label class="f"><span id="aSaldoLbl">Saldo actual</span> <input type="number" id="aSaldo" step="0.01" required placeholder="0.00"></label>
+            <label class="f"><span id="aFechaLbl">Fecha del saldo</span> <input type="date" id="aFecha"></label>
+            <p class="hint" id="aFechaHint" style="margin:-4px 0 10px"></p>
             <div id="aTarjeta" style="display:none">
               <label class="f" style="display:flex;gap:8px;align-items:center;color:var(--text-primary);font-size:13px"><input type="checkbox" id="aBimoneda" checked style="width:auto;margin:0"> Tarjeta bimoneda (saldo en colones y en dólares, como el estado de cuenta)</label>
               <label class="f" id="aSaldo2Lbl">Deuda actual en dólares <input type="number" id="aSaldo2" step="0.01" placeholder="0.00"></label>
@@ -818,6 +820,7 @@ function cuentaNombre(id){ if(!id) return ""; const c=cuentaById(id); return c ?
 // ¿el movimiento/transferencia ocurrió después del saldo base que escribió el usuario?
 function despuesDeBase(item, c){
   const d0 = c.fechaBase.slice(0,10);
+  if(c.baseIncluyeDia) return item.fecha > d0;          // saldo al cierre de ese día (ej. saldo al corte): ya incluye todo lo de esa fecha
   return item.fecha > d0 || (item.fecha === d0 && (item.creado||"") > c.fechaBase);
 }
 // ¿a qué cuenta pertenece un movimiento? La que tiene asignada, o la tarjeta registrada que corresponde a su banco/tarjeta (origen)
@@ -926,8 +929,8 @@ function buildWorkbook(){
   XLSX.utils.book_append_sheet(wb, ws4, "Configuración");
 
   // Cuentas
-  const aRows = state.cuentas.map(c=>{ const s=saldoCuenta(c); return [c.id,c.nombre,c.banco,c.tipo,c.moneda,c.activa?"Sí":"No",c.saldoBase,c.fechaBase,s.saldo,s.enPrincipal,c.diaCorte||"",c.diaPago||"",c.limite||"",c.moneda2||"",c.moneda2?(c.saldoBase2||0):"",c.moneda2?s.saldo2:"",(c.origenes||[]).join(" | ")]; });
-  const ws5 = XLSX.utils.aoa_to_sheet([["ID","Nombre","Banco","Tipo","Moneda","Activa para presupuesto","Saldo base","Fecha del saldo base","Saldo actual",`Saldo actual en ${state.cfg.moneda}`,"Día de corte","Día de pago","Límite","Moneda 2","Saldo base 2","Saldo actual 2","Movimientos de tarjeta"],...aRows]);
+  const aRows = state.cuentas.map(c=>{ const s=saldoCuenta(c); return [c.id,c.nombre,c.banco,c.tipo,c.moneda,c.activa?"Sí":"No",c.saldoBase,c.fechaBase,s.saldo,s.enPrincipal,c.diaCorte||"",c.diaPago||"",c.limite||"",c.moneda2||"",c.moneda2?(c.saldoBase2||0):"",c.moneda2?s.saldo2:"",(c.origenes||[]).join(" | "),c.baseIncluyeDia?"Sí":"No"]; });
+  const ws5 = XLSX.utils.aoa_to_sheet([["ID","Nombre","Banco","Tipo","Moneda","Activa para presupuesto","Saldo base","Fecha del saldo base","Saldo actual",`Saldo actual en ${state.cfg.moneda}`,"Día de corte","Día de pago","Límite","Moneda 2","Saldo base 2","Saldo actual 2","Movimientos de tarjeta","Saldo al cierre del día"],...aRows]);
   for(let R=1;R<=aRows.length;R++) [6,8,9].forEach(c=>{const x=ws5[XLSX.utils.encode_cell({r:R,c})]; if(x) x.z="#,##0.00";});
   ws5["!cols"]=[{wch:14},{wch:24},{wch:20},{wch:18},{wch:8},{wch:12},{wch:15},{wch:24},{wch:15},{wch:18},{wch:12},{wch:12},{wch:14},{wch:9},{wch:14},{wch:14},{wch:34}];
   XLSX.utils.book_append_sheet(wb, ws5, "Cuentas");
@@ -965,7 +968,8 @@ function parseWorkbook(buf){
       moneda:String(r["Moneda"]||"CRC").trim()||"CRC", activa:!/^n/i.test(String(r["Activa para presupuesto"]).trim()),
       saldoBase:Number(r["Saldo base"])||0, fechaBase:String(r["Fecha del saldo base"]||stamp()),
       diaCorte:parseInt(r["Día de corte"])||0, diaPago:parseInt(r["Día de pago"])||0, limite:Number(r["Límite"])||0,
-      moneda2:String(r["Moneda 2"]||"").trim(), saldoBase2:Number(r["Saldo base 2"])||0, origenes:String(r["Movimientos de tarjeta"]||"").split("|").map(x=>x.trim()).filter(Boolean) }));
+      moneda2:String(r["Moneda 2"]||"").trim(), saldoBase2:Number(r["Saldo base 2"])||0, origenes:String(r["Movimientos de tarjeta"]||"").split("|").map(x=>x.trim()).filter(Boolean),
+      baseIncluyeDia: /^s/i.test(String(r["Saldo al cierre del día"]||"").trim()) }));
   }
   const idPorNombre = Object.fromEntries((cuentas||state.cuentas).map(c=>[c.nombre,c.id]));
   const toISO = f => f instanceof Date ? f.getFullYear()+"-"+String(f.getMonth()+1).padStart(2,"0")+"-"+String(f.getDate()).padStart(2,"0") : (typeof f==="string" && /^\d{4}-\d{2}-\d{2}/.test(f) ? f.slice(0,10) : null);
@@ -1964,6 +1968,8 @@ $("moneda").onchange=()=>{ state.cfg.moneda=$("moneda").value; persist(); };
 // ---------- Pantalla de cuentas ----------
 let editCuenta = null;
 function renderCuentas(){
+  if(!$("aFecha").value && !editCuenta){ $("aFecha").value=todayISO(); }
+  $("aFecha").max=todayISO();
   const main = state.cfg.moneda;
   const tot = totalesCuentas();
   $("accTotals").innerHTML = `
@@ -2002,6 +2008,9 @@ function tipoCuentaUI(){ const t=$("aTipo").value===TARJETA; $("aTarjeta").style
   $("aSaldo2Lbl").style.display = bi ? "" : "none";
   $("aSaldoLbl").textContent = t ? `Deuda actual en ${bi?"colones":"la moneda de la tarjeta"} (lo que debes hoy)` : "Saldo actual";
   $("aSaldo2").disabled = $("aSaldo").disabled;
+  $("aFechaHint").innerHTML = t
+    ? "Para cuadrar con el estado de cuenta, pon el <b>saldo al corte anterior</b> (ej. el del 24 de noviembre) y esa fecha: las compras y pagos posteriores se suman desde ahí."
+    : "Hoy, o la fecha de un saldo que conozcas. Los movimientos posteriores a esa fecha actualizan el saldo.";
   $("aActivaLbl").textContent = t ? "Incluir su deuda en el presupuesto" : "Activa para el presupuesto"; }
 $("aTipo").addEventListener("change",()=>{ tipoCuentaUI(); llenarOrigenesTarjeta(); });
 $("aBimoneda").addEventListener("change",tipoCuentaUI);
@@ -2027,7 +2036,8 @@ function tarjetaCeldas(c,s){
   return `<td class="num" style="font-weight:600"><span class="${deuda>0?"amt-g":"amt-i"}">${deuda>0?"Debe ":"A favor "}${fmtC(Math.abs(deuda),c.moneda)}</span>${info?`<div class="hint" style="font-weight:400">${info}</div>`:""}${lim}</td>
     <td class="num">${c.moneda===state.cfg.moneda?"—":(s.sinTC?'<span class="amt-g">sin tipo de cambio</span>':fmt(-s.enPrincipal))}</td>`;
 }
-function resetAccForm(){ editCuenta=null; $("accForm").reset(); $("aMoneda").value=state.cfg.moneda; $("aActiva").checked=true; $("aSaldo").disabled=false; $("aBimoneda").checked=true; tipoCuentaUI(); llenarOrigenesTarjeta([]);
+function resetAccForm(){ editCuenta=null; $("accForm").reset(); $("aMoneda").value=state.cfg.moneda; $("aActiva").checked=true; $("aSaldo").disabled=false; $("aBimoneda").checked=true; $("aFecha").value=todayISO(); $("aFecha").max=todayISO(); tipoCuentaUI(); llenarOrigenesTarjeta([]);
+  $("aFechaLbl").textContent="Fecha del saldo";
   $("accFormTitle").textContent="Nueva cuenta"; $("aSubmit").textContent="Agregar cuenta"; $("aCancel").style.display="none"; }
 $("accForm").addEventListener("submit",e=>{
   e.preventDefault();
@@ -2038,20 +2048,31 @@ $("accForm").addEventListener("submit",e=>{
     data.moneda2 = $("aBimoneda").checked ? (data.moneda==="USD" ? state.cfg.moneda : "USD") : "";
     data.origenes = [...document.querySelectorAll("#aOrigenes input:checked")].map(i=>i.value); }
   else { data.diaCorte=0; data.diaPago=0; data.limite=0; data.moneda2=""; data.origenes=[]; }
-  if(editCuenta){ const c=cuentaById(editCuenta); const eraTarjeta=isCard(c);
-    if(eraTarjeta!==(data.tipo===TARJETA)) c.saldoBase = -c.saldoBase;   // cambia la convención de signo
-    Object.assign(c, data); toast("Cuenta actualizada"); }
-  else { const saldo=parseFloat($("aSaldo").value); if(!isFinite(saldo)){ toast(data.tipo===TARJETA?"Escribe la deuda actual (0 si no debes nada)":"Escribe el saldo actual"); return; }
-    const base = data.tipo===TARJETA ? -Math.abs(saldo) : saldo;
-    const base2 = data.moneda2 ? -Math.abs(parseFloat($("aSaldo2").value)||0) : 0;
-    state.cuentas.push({ id:uid(), ...data, saldoBase:Math.round(base*100)/100, saldoBase2:Math.round(base2*100)/100, fechaBase:stamp() }); toast(`${data.tipo===TARJETA?"Tarjeta":"Cuenta"} ${nombre} agregada`); }
+  const saldo=parseFloat($("aSaldo").value); if(!isFinite(saldo)){ toast(data.tipo===TARJETA?"Escribe la deuda (0 si no debías nada)":"Escribe el saldo"); return; }
+  const esTar = data.tipo===TARJETA;
+  const base = esTar ? -Math.abs(saldo) : saldo;
+  const base2 = data.moneda2 ? -Math.abs(parseFloat($("aSaldo2").value)||0) : 0;
+  const f = $("aFecha").value || todayISO();
+  if(f > todayISO()){ toast("La fecha del saldo no puede ser futura"); return; }
+  // fecha de hoy = saldo en este momento; fecha anterior = saldo al cierre de ese día (incluye todo lo de esa fecha)
+  const fechaBase = f===todayISO() ? stamp() : f+"T23:59:59.999", baseIncluyeDia = f!==todayISO();
+  if(editCuenta){ const c=cuentaById(editCuenta);
+    Object.assign(c, data, { saldoBase:Math.round(base*100)/100, saldoBase2:Math.round(base2*100)/100 });
+    if(f!==c.fechaBase.slice(0,10)){ c.fechaBase=fechaBase; c.baseIncluyeDia=baseIncluyeDia; }
+    toast("Cuenta actualizada"); }
+  else {
+    state.cuentas.push({ id:uid(), ...data, saldoBase:Math.round(base*100)/100, saldoBase2:Math.round(base2*100)/100, fechaBase, baseIncluyeDia }); toast(`${data.tipo===TARJETA?"Tarjeta":"Cuenta"} ${nombre} agregada`); }
   resetAccForm(); persist();
 });
 $("aCancel").onclick=resetAccForm;
 window.editarCuenta=id=>{ const c=cuentaById(id); editCuenta=id; $("aNombre").value=c.nombre; $("aBanco").value=c.banco; $("aTipo").value=c.tipo; $("aMoneda").value=c.moneda; $("aActiva").checked=c.activa;
   $("aCorte").value=c.diaCorte||""; $("aPago").value=c.diaPago||""; $("aLimite").value=c.limite||""; $("aBimoneda").checked=!!c.moneda2;
-  const sc=saldoCuenta(c);
-  $("aSaldo").value= isCard(c) ? -sc.saldo : sc.saldo; $("aSaldo").disabled=true; $("aSaldo2").value = c.moneda2 ? -sc.saldo2 : ""; tipoCuentaUI(); llenarOrigenesTarjeta(c.origenes||[]);
+  $("aSaldo").value = isCard(c) ? -(Number(c.saldoBase)||0) : (Number(c.saldoBase)||0); $("aSaldo").disabled=false;
+  $("aSaldo2").value = c.moneda2 ? -(Number(c.saldoBase2)||0) : "";
+  $("aFecha").value = c.fechaBase.slice(0,10); $("aFecha").max=todayISO();
+  tipoCuentaUI(); llenarOrigenesTarjeta(c.origenes||[]);
+  $("aSaldoLbl").textContent = isCard(c) ? `Deuda en ${c.moneda2?"colones":"la moneda de la tarjeta"} a la fecha del saldo` : "Saldo a la fecha del saldo";
+  $("aFechaLbl").textContent = "Fecha del saldo (base del cálculo)";
   $("accFormTitle").textContent="Editar cuenta"; $("aSubmit").textContent="Guardar cambios"; $("aCancel").style.display=""; $("aNombre").focus(); };
 window.toggleCuenta=(id,v)=>{ cuentaById(id).activa=v; persist(); toast(v?"Cuenta activa para el presupuesto":"Cuenta excluida del presupuesto"); };
 window.ajustarSaldo=id=>{ const c=cuentaById(id), s=saldoCuenta(c), card=isCard(c), actual = card ? -s.saldo : s.saldo;
@@ -2060,12 +2081,12 @@ window.ajustarSaldo=id=>{ const c=cuentaById(id), s=saldoCuenta(c), card=isCard(
     const v2=prompt(`Deuda real de "${c.nombre}" en ${s.moneda2} (según el banco hoy).\nCalculada por la app: ${fmtC(-s.saldo2,s.moneda2)}`, -s.saldo2); if(v2===null) return;
     const n1=parseFloat(String(v1).replace(/[^\d.-]/g,"")), n2=parseFloat(String(v2).replace(/[^\d.-]/g,""));
     if(!isFinite(n1)||!isFinite(n2)){ toast("Monto no válido"); return; }
-    c.saldoBase=Math.round(-n1*100)/100; c.saldoBase2=Math.round(-n2*100)/100; c.fechaBase=stamp(); persist();
+    c.saldoBase=Math.round(-n1*100)/100; c.saldoBase2=Math.round(-n2*100)/100; c.fechaBase=stamp(); c.baseIncluyeDia=false; persist();
     toast(`Deuda ajustada: ${fmtC(n1,c.moneda)} y ${fmtC(n2,s.moneda2)} (diferencias ${fmtC(n1-actual,c.moneda)} / ${fmtC(n2+s.saldo2,s.moneda2)})`); return;
   }
   const v=prompt(card ? `Deuda real de la tarjeta "${c.nombre}" hoy (${c.moneda}).\nDeuda calculada por la app: ${fmtC(actual,c.moneda)}` : `Saldo real de "${c.nombre}" hoy (${c.moneda}).\nSaldo calculado por la app: ${fmtC(actual,c.moneda)}`, actual);
   if(v===null) return; const n=parseFloat(String(v).replace(/[^\d.-]/g,"")); if(!isFinite(n)){ toast("Monto no válido"); return; }
-  c.saldoBase=Math.round((card?-Math.abs(n):n)*100)/100; c.fechaBase=stamp(); persist(); toast(`${card?"Deuda":"Saldo"} ajustado (diferencia ${fmtC(n-actual,c.moneda)})`); };
+  c.saldoBase=Math.round((card?-Math.abs(n):n)*100)/100; c.fechaBase=stamp(); c.baseIncluyeDia=false; persist(); toast(`${card?"Deuda":"Saldo"} ajustado (diferencia ${fmtC(n-actual,c.moneda)})`); };
 window.pagarTarjeta=id=>{ const c=cuentaById(id); showTab("cuentas");
   $("tHacia").value=id; const banco=state.cuentas.find(x=>!isCard(x)&&x.activa)||state.cuentas.find(x=>!isCard(x)); if(banco) $("tDesde").value=banco.id;
   $("tMonto").value = Math.max(0,-saldoCuenta(c).saldo) || ""; $("tFecha").value=todayISO(); trfDestinoUI(); if($("tMonDest")) $("tMonDest").value=c.moneda;
