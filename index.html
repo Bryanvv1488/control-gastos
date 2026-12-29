@@ -184,6 +184,19 @@ dialog h2{font-size:16px;margin:0 0 4px}
 .aviso button{margin-left:6px}
 #pasteTxt{width:100%;font:12px ui-monospace,SFMono-Regular,Consolas,monospace;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-1);color:var(--text-primary);resize:vertical;white-space:pre;overflow-x:auto}
 @media (max-width:700px){ #pasteTxt{font-size:14px} }
+.movs-layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}
+.movs-side{display:flex;flex-direction:column;gap:16px}
+main:has(#tab-movs.active){max-width:1800px}
+@media (max-width:1100px){ .movs-layout{grid-template-columns:1fr} }
+.kv{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:4px 0;font-size:13px}
+.kv > span:first-child{color:var(--text-secondary)}
+.kv b{font-variant-numeric:tabular-nums;text-align:right}
+.kv-sep{border-top:1px solid var(--border);margin:8px 0}
+.cuadre-grp{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.cuadre-grp h3{font-size:13px;margin:0 0 2px}
+.cuadre-cur{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)}
+.cuadre-cur:first-of-type{border-top:none;padding-top:0}
+.cuadre-in{width:130px!important;padding:4px 6px!important;font-size:12px!important;text-align:right}
 .budget-group{font-size:12px;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 10px;display:flex;justify-content:space-between}
 .budget-group:first-child{margin-top:0}
 .tag{font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--surface-2);color:var(--text-secondary);margin-left:6px}
@@ -319,11 +332,17 @@ dialog h2{font-size:16px;margin:0 0 4px}
       <select id="flBanco" style="width:auto"></select>
       <input type="search" id="flTxt" placeholder="Buscar descripción…" style="width:220px">
       <div class="spacer"></div>
-      <span class="hint" id="flTotals"></span>
       <button class="small" onclick="showTab('importar')">Importar del banco</button>
       <button class="small primary" onclick="irAPegar()">Pegar del banco</button>
     </div>
-    <div class="card"><div class="table-wrap" id="movTable"></div></div>
+    <div class="movs-layout">
+      <aside class="movs-side">
+        <div class="card"><h2>Resumen</h2><div id="flTotals"></div></div>
+        <div class="card"><h2>Cuadre del corte</h2><div id="corteBox"></div></div>
+        <div class="card"><h2>Volver a cargar</h2><div id="borrarBox"></div></div>
+      </aside>
+      <div class="card"><div class="table-wrap" id="movTable"></div></div>
+    </div>
   </section>
 
   <!-- IMPORTAR -->
@@ -644,6 +663,7 @@ function normalizeCfg(cfg){
   cfg.pagoFijo = cfg.pagoFijo || {};
   cfg.bancos = Array.isArray(cfg.bancos) && cfg.bancos.length ? cfg.bancos : [...DEFAULTS.bancos];
   cfg.tarjetas = Array.isArray(cfg.tarjetas) ? cfg.tarjetas : [];
+  cfg.cuadres = cfg.cuadres || {};
   return cfg;
 }
 function tipoGasto(cat){ const c = state.cfg.catGasto.find(x=>x[0]===cat); return c ? c[2] : "Variable"; }
@@ -671,8 +691,8 @@ function esperadoDe(k){ const o=(state.cfg.esperadoMes||{})[k]; return (o!==unde
 // Ingreso considerado: el mayor entre lo registrado y lo esperado de ese mes
 function ingresoConsiderado(k,real){ return Math.max(real, esperadoDe(k)); }
 function per(m){ return m.periodo || periodoDe(m.fecha); }
-function rangoPeriodo(k){
-  const c = Number(state.cfg.diaCorte)||0; const [y,mo]=k.split("-").map(Number);
+function rangoPeriodo(k, corte){
+  const c = Number(corte!==undefined && corte!==null && corte!=="" ? corte : state.cfg.diaCorte)||0; const [y,mo]=k.split("-").map(Number);
   const dim=(yy,mm)=>new Date(yy,mm,0).getDate();
   if(!c) return {ini:`${k}-01`, fin:`${k}-${String(dim(y,mo)).padStart(2,"0")}`};
   const pk=addMonths(k,-1), [py,pm]=pk.split("-").map(Number);
@@ -808,20 +828,20 @@ function cuentaDeMov(m){
 }
 function moneda2(c){ return isCard(c) && c.moneda2 ? c.moneda2 : ""; }
 // Saldo en la moneda de la cuenta; las tarjetas bimoneda llevan además un segundo saldo (normalmente dólares)
-function saldoCuenta(c){
+function saldoCuenta(c, hasta){
   let s = Number(c.saldoBase)||0, s2 = Number(c.saldoBase2)||0, nMov = 0;
   const m2 = moneda2(c);
   const det = { compras:{}, creditos:{} };
   const suma = (o,cur,v)=>{ o[cur]=(o[cur]||0)+v; };
   state.movs.forEach(m=>{
-    if(cuentaDeMov(m)!==c || !despuesDeBase(m,c)) return;
+    if(cuentaDeMov(m)!==c || !despuesDeBase(m,c) || (hasta && m.fecha>hasta)) return;
     const sg = m.tipo==="Ingreso" ? 1 : -1;
     if(m2 && monOrig(m)===m2){ s2 += sg*montoO(m); suma(sg<0?det.compras:det.creditos, m2, montoO(m)); }
     else { const v=montoEn(m, c.moneda); s += sg*v; suma(sg<0?det.compras:det.creditos, c.moneda, v); }
     nMov++;
   });
   state.transfers.forEach(t=>{
-    if(!despuesDeBase(t,c)) return;
+    if(!despuesDeBase(t,c) || (hasta && t.fecha>hasta)) return;
     if(t.desde===c.id){ s -= t.monto; nMov++; }
     if(t.hacia===c.id){
       const o=cuentaById(t.desde); const monT = t.moneda || (o?o.moneda:state.cfg.moneda);
@@ -900,6 +920,7 @@ function buildWorkbook(){
   state.cfg.metodos.forEach(c=>cfgRows.push(["Método de pago",c,"",""]));
   (state.cfg.bancos||[]).forEach(c=>cfgRows.push(["Banco",c,"",""]));
   (state.cfg.tarjetas||[]).forEach(c=>cfgRows.push(["Tarjeta de banco",c,"",""]));
+  Object.entries(state.cfg.cuadres||{}).forEach(([k,v])=>cfgRows.push(["Cuadre de corte",k,v,""]));
   const ws4 = XLSX.utils.aoa_to_sheet(cfgRows);
   ws4["!cols"]=[{wch:24},{wch:40},{wch:20},{wch:18},{wch:20}];
   XLSX.utils.book_append_sheet(wb, ws4, "Configuración");
@@ -988,6 +1009,7 @@ function parseWorkbook(buf){
       else if(k==="Categoría ingreso") cfg.catIngreso.push(v);
       else if(k==="Método de pago") cfg.metodos.push(v);
       else if(k==="Banco"){ cfg.bancos=cfg.bancos||[]; cfg.bancos.push(v); }
+      else if(k==="Cuadre de corte"){ cfg.cuadres=cfg.cuadres||{}; cfg.cuadres[v]=Number(r["Presupuesto mensual"])||0; }
       else if(k==="Tarjeta de banco"){ cfg.tarjetas=cfg.tarjetas||[]; cfg.tarjetas.push(v); } });
     if(!cfg.catGasto.length) cfg.catGasto = structuredClone(DEFAULTS.catGasto);
     if(!cfg.catIngreso.length) cfg.catIngreso = [...DEFAULTS.catIngreso];
@@ -1585,12 +1607,14 @@ function renderMovs(){
   const ti=sum(list.filter(m=>m.tipo==="Ingreso").map(m=>m.monto)), tg=sum(list.filter(m=>m.tipo==="Gasto").map(m=>m.monto));
   // por moneda original (para cuadrar con el estado de cuenta)
   const porMon={}; list.forEach(m=>{ const c=monOrig(m); porMon[c]=porMon[c]||{g:0,i:0}; porMon[c][m.tipo==="Gasto"?"g":"i"]+=montoO(m); });
+  const kv = (l,v,sub)=>`<div class="kv"><span>${l}</span><b>${v}${sub?`<div class="hint" style="font-weight:400">${sub}</div>`:""}</b></div>`;
   const monTxt = Object.keys(porMon).length>1 || (Object.keys(porMon)[0] && Object.keys(porMon)[0]!==state.cfg.moneda)
-    ? `<div class="hint" style="margin-top:2px">Por moneda original: ${Object.entries(porMon).map(([c,v])=>`<b>${c}</b> gastos ${fmtC(v.g,c)} · ingresos/créditos ${fmtC(v.i,c)}`).join(" &nbsp;|&nbsp; ")}</div>` : "";
+    ? `<div class="kv-sep"></div><div class="hint" style="margin-bottom:4px">Por moneda original</div>` + Object.entries(porMon).map(([c,v])=>kv(`${c} gastos`, `<span class="amt-g">${fmtC(v.g,c)}</span>`) + kv(`${c} ingresos / créditos`, `<span class="amt-i">${fmtC(v.i,c)}</span>`)).join("") : "";
   const n = `${list.length} movimiento${list.length===1?"":"s"}`;
+  renderCorte(fm, fb); renderBorrar(list, {fm, ft, fc, fb, fx});
   if(ft || fc || fb || fx){
-    // con filtros de tipo/categoría/texto solo se suman los movimientos que se ven
-    $("flTotals").innerHTML = `${n} · Ingresos registrados <b class="amt-i">${fmt(ti)}</b> · Gastos <b class="amt-g">${fmt(tg)}</b> · Neto <b>${fmt(ti-tg)}</b>${monTxt}`;
+    // con filtros de tipo/categoría/banco/texto solo se suman los movimientos que se ven
+    $("flTotals").innerHTML = kv("Movimientos", list.length) + kv("Ingresos registrados", `<span class="amt-i">${fmt(ti)}</span>`) + kv("Gastos", `<span class="amt-g">${fmt(tg)}</span>`) + kv("Neto", fmt(ti-tg)) + monTxt;
   }else{
     // igual que el presupuesto: ingreso esperado o real (y en el mes actual, más lo que hay en bancos)
     let base, bal, reg, conBancos, nota="";
@@ -1605,8 +1629,96 @@ function renderMovs(){
     }
     const lbl = conBancos ? "Dinero del mes" : "Ingresos";
     const tip = conBancos ? "Ingreso esperado (o lo que falta recibir) + saldo hoy en bancos, igual que en Presupuestos" : "El mayor entre el ingreso registrado y el esperado de cada mes, igual que en Presupuestos";
-    $("flTotals").innerHTML = `${n} · <span title="${tip}">${lbl} <b class="amt-i">${fmt(base)}</b></span>${conBancos?"":(reg!==base?` <span class="hint">(registrado ${fmt(reg)})</span>`:"")}${conBancos?nota:""} · Gastos <b class="amt-g">${fmt(tg)}</b> · Balance <b class="${bal<0?"amt-g":""}">${fmt(bal)}</b>${conBancos?"":nota}${monTxt}`;
+    $("flTotals").innerHTML = kv("Movimientos", list.length)
+      + `<div title="${tip}">${kv(lbl, `<span class="amt-i">${fmt(base)}</span>`, conBancos ? nota.replace(/<\/?span[^>]*>/g,"").replace(/[()]/g,"") : (reg!==base?`registrado ${fmt(reg)}`:""))}</div>`
+      + kv("Gastos", `<span class="amt-g">${fmt(tg)}</span>`)
+      + kv("Balance", `<span class="${bal<0?"amt-g":""}">${fmt(bal)}</span>`)
+      + (!conBancos && nota ? `<div class="hint" style="margin-top:4px">${nota.replace(/^ · /,"")}</div>` : "") + monTxt;
   }
+}
+// ---- Cuadre del corte: compras, pagos y saldo al corte por moneda, para comparar con el estado del banco ----
+function renderCorte(fm, fb){
+  const box=$("corteBox");
+  if(!fm){ box.innerHTML='<div class="hint">Elige arriba un <b>mes de presupuesto</b> (y si quieres un banco) para ver el cuadre de ese corte.</div>'; return; }
+  const movs = state.movs.filter(m=>per(m)===fm && (!fb || (fb==="__sin__" ? !bancoDe(m) : bancoDe(m)===fb)));
+  const grupos = {};
+  movs.forEach(m=>{ const o = m.origen || (bancoDe(m) || "Sin banco"); (grupos[o]=grupos[o]||[]).push(m); });
+  const claves = Object.keys(grupos).sort((a,b)=>a.localeCompare(b,"es"));
+  if(!claves.length){ box.innerHTML='<div class="hint">No hay movimientos en este corte.</div>'; return; }
+  state.cfg.cuadres = state.cfg.cuadres || {};
+  box.innerHTML = claves.map(o=>{
+    const ms = grupos[o];
+    const acc = state.cuentas.find(c=>isCard(c) && (c.origenes||[]).includes(o)) || (ms.map(cuentaDeMov).find(isCard)) || null;
+    const rg = rangoPeriodo(fm, acc ? corteDeCuenta(acc.id) : undefined);
+    const mons = [...new Set(ms.map(monOrig))];
+    let saldo=null, baseOk=false;
+    if(acc){ baseOk = acc.fechaBase.slice(0,10) <= rg.fin; if(baseOk) saldo = saldoCuenta(acc, rg.fin); [acc.moneda, moneda2(acc)].filter(Boolean).forEach(c=>{ if(!mons.includes(c)) mons.push(c); }); }
+    const filas = mons.map(cur=>{
+      const comp = sum(ms.filter(m=>m.tipo==="Gasto" && monOrig(m)===cur).map(montoO));
+      const cred = sum(ms.filter(m=>m.tipo==="Ingreso" && monOrig(m)===cur).map(montoO));
+      let appVal=null, lblApp;
+      if(acc && baseOk){ const v = cur===acc.moneda ? -saldo.saldo : (cur===moneda2(acc) ? -saldo.saldo2 : null); if(v!==null){ appVal=v; lblApp=`Saldo al corte (${fmtCorto(rg.fin)})`; } }
+      if(appVal===null){ appVal=comp; lblApp="Compras del período"; }
+      const key=`${o}|${fm}|${cur}`, bancoVal=state.cfg.cuadres[key];
+      const dif = (bancoVal!==undefined && bancoVal!=="") ? Math.round((appVal-Number(bancoVal))*100)/100 : null;
+      const est = dif===null ? "" : (Math.abs(dif)<0.01 ? `<span class="status good">✓ Cuadra</span>` : `<span class="status critical">Diferencia ${fmtC(dif,cur)}</span>`);
+      return `<div class="cuadre-cur">
+        <div class="kv"><span><b style="color:var(--text-primary)">${cur}</b></span><span></span></div>
+        <div class="kv"><span>Compras / cargos</span><b class="amt-g">${fmtC(comp,cur)}</b></div>
+        <div class="kv"><span>Pagos / créditos</span><b class="amt-i">${fmtC(cred,cur)}</b></div>
+        <div class="kv"><span>Neto del corte</span><b>${fmtC(comp-cred,cur)}</b></div>
+        ${acc&&baseOk&&lblApp.startsWith("Saldo")?`<div class="kv"><span>${lblApp}</span><b class="${appVal>0.004?"amt-g":"amt-i"}">${appVal<-0.004?"A favor ":""}${fmtC(Math.abs(appVal),cur)}</b></div>`:""}
+        <div class="kv"><span>${lblApp.startsWith("Saldo")?"Saldo al corte":"Compras"} según el banco</span><input type="number" step="0.01" class="cuadre-in" data-k="${esc(key)}" value="${bancoVal!==undefined?bancoVal:""}" placeholder="escribe el monto"></div>
+        ${est?`<div style="text-align:right;margin-top:2px">${est}</div>`:""}
+      </div>`;
+    }).join("");
+    const nota = acc ? (baseOk ? `Tarjeta <b>${esc(acc.nombre)}</b> · corte del ${fmtCorto(rg.ini)} al ${fmtCorto(rg.fin)}` : `<span style="color:var(--warning)">El saldo base de ${esc(acc.nombre)} es posterior a este corte; ajústalo con una fecha anterior o revisa un corte más reciente.</span>`)
+      : `Corte del ${fmtCorto(rg.ini)} al ${fmtCorto(rg.fin)}. <span style="color:var(--text-secondary)">Para ver el saldo al corte, registra esta tarjeta en Cuentas y marca sus movimientos.</span>`;
+    return `<div class="cuadre-grp"><h3>${esc(o)}</h3><div class="hint">${nota}</div>${filas}</div>`;
+  }).join("");
+  box.querySelectorAll(".cuadre-in").forEach(inp=>inp.onchange=()=>{
+    const k=inp.dataset.k; if(inp.value==="") delete state.cfg.cuadres[k]; else state.cfg.cuadres[k]=Math.round(parseFloat(inp.value)*100)/100;
+    guardarSinRedibujar(); renderCorte(fm, fb);
+  });
+}
+// ---- Eliminar los movimientos filtrados (para volver a cargarlos) ----
+let ultimoBorrado = null;
+function renderBorrar(list, f){
+  const box=$("borrarBox");
+  const desc = [f.fm?ymLabel(f.fm):"todos los meses", f.fb?(f.fb==="__sin__"?"sin banco":f.fb):"todos los bancos", f.ft, f.fc, f.fx?`“${f.fx}”`:""].filter(Boolean).join(" · ");
+  let h = `<div class="hint" style="margin-bottom:8px">Elimina los movimientos que ves en la tabla (${esc(desc)}) para volver a importarlos o pegarlos.</div>
+    <button class="danger" id="btnBorrarFiltro" style="width:100%" ${list.length?"":"disabled"}>Eliminar ${list.length} movimiento${list.length===1?"":"s"}</button>`;
+  if(ultimoBorrado) h += `<button id="btnDeshacerBorrado" style="width:100%;margin-top:8px">↩ Deshacer: recuperar ${ultimoBorrado.movs.length+ultimoBorrado.transfers.length} eliminado(s)</button>`;
+  box.innerHTML = h;
+  $("btnBorrarFiltro").onclick = ()=>borrarFiltrados(list, f, desc);
+  if(ultimoBorrado) $("btnDeshacerBorrado").onclick = ()=>{
+    const ids=new Set(state.movs.map(m=>m.id)), tids=new Set(state.transfers.map(t=>t.id));
+    state.movs.push(...ultimoBorrado.movs.filter(m=>!ids.has(m.id))); state.transfers.push(...ultimoBorrado.transfers.filter(t=>!tids.has(t.id)));
+    const n=ultimoBorrado.movs.length+ultimoBorrado.transfers.length; ultimoBorrado=null; persist(); toast(`Se recuperaron ${n} registro(s)`);
+  };
+}
+function borrarFiltrados(list, f, desc){
+  if(!list.length) return;
+  // transferencias importadas del mismo banco dentro del corte (pagos a la tarjeta, retiros)
+  let trs=[];
+  if(f.fm && f.fb && f.fb!=="__sin__" && !f.ft && !f.fc && !f.fx){
+    const rg=rangoPeriodo(f.fm);
+    trs = state.transfers.filter(t=>t.imp && String(t.imp).split("|")[0]===f.fb && t.fecha>=rg.ini && t.fecha<=rg.fin);
+  }
+  const tg=sum(list.filter(m=>m.tipo==="Gasto").map(m=>m.monto));
+  const sinFiltros = !f.fm && !f.fb && !f.ft && !f.fc && !f.fx;
+  let msg = `¿Eliminar ${list.length} movimiento(s) de: ${desc}?\nGastos por ${fmt(tg)}.`;
+  if(trs.length) msg += `\nTambién se eliminan ${trs.length} transferencia(s) importada(s) de ${f.fb} en ese corte (pagos a la tarjeta, retiros).`;
+  msg += `\n\nPodrás deshacerlo con el botón “Deshacer” mientras no cierres la app.`;
+  if(sinFiltros || list.length>150){
+    const t = prompt(msg + `\n\nEstás por eliminar ${sinFiltros?"TODOS tus movimientos":"muchos movimientos"}. Escribe ELIMINAR para confirmar:`);
+    if((t||"").trim().toUpperCase()!=="ELIMINAR") return;
+  } else if(!confirm(msg)) return;
+  const ids=new Set(list.map(m=>m.id)), tids=new Set(trs.map(t=>t.id));
+  ultimoBorrado = { movs: state.movs.filter(m=>ids.has(m.id)), transfers: state.transfers.filter(t=>tids.has(t.id)) };
+  state.movs = state.movs.filter(m=>!ids.has(m.id)); state.transfers = state.transfers.filter(t=>!tids.has(t.id));
+  if(editRowId && ids.has(editRowId)) editRowId=null;
+  persist(); toast(`Se eliminaron ${ids.size} movimiento(s)${tids.size?` y ${tids.size} transferencia(s)`:""}. Puedes deshacerlo en el panel.`);
 }
 function budgetItem(c,p,g,tipo){
   if(!p){
