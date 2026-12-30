@@ -775,12 +775,23 @@ function projection(k){
   // pagos / devoluciones a tarjetas no registradas como cuenta: bajan lo que falta pagar de las compras con tarjeta
   const creditosSinCuenta = sum(t.ms.filter(m=>esCreditoTarjeta(m) && !ligadaATarjeta(m) && (!ultimaBaseTarjeta || m.fecha>ultimaBaseTarjeta)).map(m=>m.monto));
   const deudaTarjetas = Math.max(0, tc.deudaAct);
-  const tarjetaPorPagar = Math.round(Math.max(0, deudaTarjetas + tarjetaSinCuenta - creditosSinCuenta)*100)/100;
+  // tarjetas registradas pero NO activas para el presupuesto: lo comprado con ellas en este mes de presupuesto
+  // (compras y retiros de efectivo − devoluciones/créditos del mes) todavía hay que pagarlo después del corte
+  const mainCur = state.cfg.moneda;
+  const tarjetaMesDet = tarjetas.filter(c=>!c.activa).map(c=>{
+    const ms = t.ms.filter(m=>cuentaDeMov(m)===c);
+    const rg = rangoPeriodo(k, Number(c.diaCorte)||undefined);
+    const retiros = sum(state.transfers.filter(x=>x.desde===c.id && x.fecha>=rg.ini && x.fecha<=rg.fin).map(x=>conv(Number(x.monto)||0, x.moneda||c.moneda, mainCur)));
+    const v = sum(ms.filter(m=>m.tipo==="Gasto").map(m=>m.monto)) + retiros - sum(ms.filter(m=>m.tipo==="Ingreso").map(m=>m.monto));
+    return { nombre:c.nombre, monto: Math.round(Math.max(0, v)*100)/100 };
+  }).filter(x=>x.monto>0);
+  const tarjetaMes = sum(tarjetaMesDet.map(x=>x.monto));
+  const tarjetaPorPagar = Math.round(Math.max(0, deudaTarjetas + tarjetaMes + tarjetaSinCuenta - creditosSinCuenta)*100)/100;
   const modoCuentas = esMesActual && nActivas>0;
   const fondos = tc.act + ingresoPorRecibir;                          // dinero con que cuentas para el resto del mes
   const margenVarC = fondos - tarjetaPorPagar - fijoPend;             // lo que queda para variables
   const saldoCierre = margenVarC - varPend;                           // lo que quedaría en cuentas al cierre
-  return { ...t, deudaTarjetas, tarjetaSinCuenta, creditosSinCuenta, ingresoEnCuentas, ingresoSinCuenta, ingresoMes, modoCuentas, fondos, tarjetaPorPagar, margenVarC, by, fv, fijoPend, cuentasAct: tc.act, sinTC: tc.sinTC, ingresoPorRecibir, saldoCierre, esMesActual, nActivas, varPend, fijosSinMonto, esp, ingreso, ingresoFuente: (esp>t.ing?"esperado":"registrado"), pendiente, comprometido, disponible, margenVar, diasRest, fijos, vars };
+  return { ...t, deudaTarjetas, tarjetaMes, tarjetaMesDet, tarjetaSinCuenta, creditosSinCuenta, ingresoEnCuentas, ingresoSinCuenta, ingresoMes, modoCuentas, fondos, tarjetaPorPagar, margenVarC, by, fv, fijoPend, cuentasAct: tc.act, sinTC: tc.sinTC, ingresoPorRecibir, saldoCierre, esMesActual, nActivas, varPend, fijosSinMonto, esp, ingreso, ingresoFuente: (esp>t.ing?"esperado":"registrado"), pendiente, comprometido, disponible, margenVar, diasRest, fijos, vars };
 }
 // ---------- Cuentas ----------
 const MONEDAS = {CRC:"Colones (₡)",USD:"Dólares ($)",EUR:"Euros (€)",MXN:"Pesos MXN"};
@@ -1832,7 +1843,7 @@ function renderProjection(k){
     `<span><i class="hatch"></i>Fijos pendientes</span><span><i class="hatch2"></i>Variables pendientes</span><span><i style="background:var(--text-primary);width:2px"></i>${baseLbl}</span></div>`;
   const kpis = C ? `
       <div><div class="label">Dinero disponible</div><div class="value amt-i">${fmt(P.fondos)}</div><div class="note">Cuentas activas ${fmt(P.cuentasAct)} + por recibir ${fmt(P.ingresoPorRecibir)}<br>Ingreso del mes ${fmt(P.ingresoMes)}${P.ingresoEnCuentas?` − ya en cuentas ${fmt(P.ingresoEnCuentas)}`:""}${!P.esp?' · <span style="color:var(--warning)">sin ingreso esperado definido</span>':""}</div></div>
-      <div><div class="label">Tarjeta por pagar</div><div class="value">${fmt(P.tarjetaPorPagar)}</div><div class="note">${P.deudaTarjetas?`Deuda actual de tus tarjetas${P.tarjetaSinCuenta?` + ${fmt(P.tarjetaSinCuenta)} sin tarjeta asignada`:""}`:`Compras con tarjeta del mes ${fmt(P.tarjetaSinCuenta)}`}${P.creditosSinCuenta?`<br>− pagos y devoluciones a la tarjeta ${fmt(P.creditosSinCuenta)}`:""}</div></div>
+      <div><div class="label">Tarjeta por pagar</div><div class="value">${fmt(P.tarjetaPorPagar)}</div><div class="note">${[P.deudaTarjetas?`Deuda de tarjetas activas ${fmt(P.deudaTarjetas)}`:"", ...(P.tarjetaMesDet||[]).map(x=>`${esc(x.nombre)} (compras del mes) ${fmt(x.monto)}`), P.tarjetaSinCuenta?`Sin tarjeta asignada ${fmt(P.tarjetaSinCuenta)}`:""].filter(Boolean).join(" + ") || `Compras con tarjeta del mes ${fmt(0)}`}${P.creditosSinCuenta?`<br>− pagos y devoluciones a la tarjeta ${fmt(P.creditosSinCuenta)}`:""}</div></div>
       <div><div class="label">Pendiente por aplicar</div><div class="value">${fmt(P.pendiente)}</div><div class="note">Fijos ${fmt(P.fijoPend)} · Variables ${fmt(P.varPend)} (estimado)</div></div>
       <div><div class="label">${disponible<0?"Faltante al cierre":"Sobrante al cierre"}</div><div class="value ${disponible<0?"amt-g":"amt-i"}">${fmt(disponible)}</div><div class="note">Disponible − tarjeta − pendientes</div></div>`
     : `
